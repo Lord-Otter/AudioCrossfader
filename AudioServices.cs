@@ -4,6 +4,7 @@ using System.Drawing.Drawing2D;
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
+using System.IO;
 
 public static class AppIconCache
 {
@@ -30,6 +31,27 @@ public static class AppIconCache
 
     private static Dictionary<string, Bitmap> ThreadIcons =>
         _threadLocalIcons ??= new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    public static System.Windows.Media.Imaging.BitmapSource? ToWpfBitmapSource(Bitmap? bmp)
+    {
+        if (bmp == null) return null;
+        IntPtr hBitmap = bmp.GetHbitmap();
+        try
+        {
+            return System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(
+                hBitmap,
+                IntPtr.Zero,
+                System.Windows.Int32Rect.Empty,
+                System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+        }
+        finally
+        {
+            DeleteObject(hBitmap);
+        }
+    }
 
     public static void RegisterKnownPath(string exeName, string? fullPath)
     {
@@ -344,9 +366,17 @@ public static class AppIconCache
         }
         else
         {
+            float dx = presetKey.Equals("preset:gaming", StringComparison.OrdinalIgnoreCase) ? 0.75f : 0f;
+            float dy = presetKey.Equals("preset:gaming", StringComparison.OrdinalIgnoreCase) ? -3.0f : 0f;
+
             using Font f = new Font("Segoe UI Emoji", 12.5f, FontStyle.Regular);
-            using StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(glyph, f, Brushes.White, new RectangleF(0, 1, 32, 31), sf);
+            using StringFormat sf = new StringFormat(StringFormat.GenericTypographic)
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoClip
+            };
+            g.DrawString(glyph, f, Brushes.White, new RectangleF(dx, 1f + dy, 32, 31), sf);
         }
 
         return bmp;

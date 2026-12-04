@@ -301,7 +301,6 @@ public partial class CrossfadeOverlayForm : Form
     private static Color EnsureReadableBackdrop(Color c)
     {
         float lum = (0.299f * c.R + 0.587f * c.G + 0.114f * c.B) / 255f;
-        //const float maxAllowedLum = 0.52f;
         const float maxAllowedLum = 1f;
         if (lum > maxAllowedLum && lum > 0.001f)
         {
@@ -580,15 +579,8 @@ public partial class CrossfadeOverlayForm : Form
         }));
     }
 
-    private void UpdateFixedCanvasGeometry()
+    private Screen ResolveTargetScreen()
     {
-        int baseW = Math.Max(120, _settings.OverlayWidth);
-        int baseH = Math.Max(50, _settings.OverlayHeight);
-
-        int maxWingPx = (int)Math.Ceiling(baseH * 1.36f) + 18;
-        int totalH = baseH + (maxWingPx * 2);
-        int canvasW = baseW + 124;
-
         Screen targetScreen = Screen.PrimaryScreen ?? Screen.AllScreens[0];
         if (!string.IsNullOrEmpty(_targetDeviceName))
         {
@@ -604,6 +596,19 @@ public partial class CrossfadeOverlayForm : Form
             }
             catch { }
         }
+        return targetScreen;
+    }
+
+    private void UpdateFixedCanvasGeometry()
+    {
+        Screen targetScreen = ResolveTargetScreen();
+        float dpiScale = GetMonitorDpiScale(targetScreen);
+        int baseW = (int)Math.Round(Math.Max(120, _settings.OverlayWidth) * dpiScale);
+        int baseH = (int)Math.Round(Math.Max(50, _settings.OverlayHeight) * dpiScale);
+
+        int maxWingPx = (int)Math.Ceiling(baseH * 1.36f) + 18;
+        int totalH = baseH + (maxWingPx * 2);
+        int canvasW = baseW + 124;
 
         string effectivePos = !string.IsNullOrEmpty(_assignedPosition) ? _assignedPosition : _settings.OverlayPosition;
         Rectangle bounds = targetScreen.Bounds;
@@ -684,8 +689,10 @@ public partial class CrossfadeOverlayForm : Form
 
     private void DrawOverlayScene(Graphics g)
     {
-        int baseW = Math.Max(120, _settings.OverlayWidth);
-        int baseH = Math.Max(50, _settings.OverlayHeight);
+        Screen targetScreen = ResolveTargetScreen();
+        float dpiScale = GetMonitorDpiScale(targetScreen);
+        int baseW = (int)Math.Round(Math.Max(120, _settings.OverlayWidth) * dpiScale);
+        int baseH = (int)Math.Round(Math.Max(50, _settings.OverlayHeight) * dpiScale);
         float scale = Math.Clamp((float)baseH / 80f, 0.5f, 5.0f);
 
         float heroX = (this.Width - baseW) / 2f;

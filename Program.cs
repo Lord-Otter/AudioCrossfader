@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.IO;
 using System.Text.Json;
 
 static class Program
@@ -22,7 +23,7 @@ static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        Application.ThreadException += (s, e) => { /* Swallow transient GDI+/Win32 UI exceptions safely */ };
+        Application.ThreadException += (s, e) => { };
         AppDomain.CurrentDomain.UnhandledException += (s, e) => { };
 
         try
@@ -42,11 +43,19 @@ public class TrayApplicationContext : ApplicationContext
     private readonly ContextMenuStrip _contextMenu;
     private AppSettings _activeSettings;
     private AudioCrossfaderWorker? _crossfaderWorker;
-    private SettingsForm? _settingsForm;
+    private AudioCrossfader.Wpf.SettingsWindow? _settingsWindow;
     private readonly string _settingsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.json");
 
     public TrayApplicationContext()
     {
+        if (System.Windows.Application.Current == null)
+        {
+            new System.Windows.Application
+            {
+                ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown
+            };
+        }
+
         _activeSettings = LoadSettings();
         AppIconCache.LoadPathsFromSettings(_activeSettings);
 
@@ -88,96 +97,6 @@ public class TrayApplicationContext : ApplicationContext
         StartWorker();
     }
 
-    private void PopulateTrayMenu()
-    {
-        _contextMenu.Items.Clear();
-
-        var swapItem = new ToolStripMenuItem($"Swap Sources ({_activeSettings.Source1} ↔ {_activeSettings.Source2})");
-        swapItem.Click += (s, e) =>
-        {
-            var updated = _activeSettings.Clone();
-            (updated.Source1, updated.Source2) = (updated.Source2, updated.Source1);
-            (updated.Source1Color, updated.Source2Color) = (updated.Source2Color, updated.Source1Color);
-            SaveSettings(updated);
-        };
-        _contextMenu.Items.Add(swapItem);
-
-        _contextMenu.Items.Add(new ToolStripSeparator());
-
-        var validCarouselPairs = _activeSettings.CrossfadeCycleList
-            .Where(p => !string.IsNullOrWhiteSpace(p.Source1) && (p.IsSingleMode || !string.IsNullOrWhiteSpace(p.Source2)))
-            .ToList();
-
-        var validStandalonePairs = _activeSettings.StandalonePairs
-            .Where(p => !string.IsNullOrWhiteSpace(p.Source1) && (p.IsSingleMode || !string.IsNullOrWhiteSpace(p.Source2)))
-            .ToList();
-
-        if (validCarouselPairs.Count > 0)
-        {
-            var header = new ToolStripMenuItem("Carousel Pairs") { Enabled = false };
-            _contextMenu.Items.Add(header);
-
-            foreach (var pair in validCarouselPairs)
-            {
-                string label = pair.IsSingleMode ? $"{pair.Source1} (Volume)" : $"{pair.Source1}  ⇄  {pair.Source2}";
-                var item = new ToolStripMenuItem(label)
-                {
-                    Checked = _activeSettings.Source1.Equals(pair.Source1, StringComparison.OrdinalIgnoreCase) &&
-                            (pair.IsSingleMode || _activeSettings.Source2.Equals(pair.Source2, StringComparison.OrdinalIgnoreCase))
-                };
-                item.Click += (s, e) =>
-                {
-                    var updated = _activeSettings.Clone();
-                    updated.Source1 = pair.Source1;
-                    updated.Source1Color = pair.Color1Hex;
-                    updated.Source2 = pair.IsSingleMode ? "" : pair.Source2;
-                    updated.Source2Color = pair.Color2Hex;
-                    updated.ActiveControlMode = pair.ControlMode;
-                    SaveSettings(updated);
-                };
-                _contextMenu.Items.Add(item);
-            }
-        }
-
-        if (validStandalonePairs.Count > 0)
-        {
-            if (validCarouselPairs.Count > 0)
-                _contextMenu.Items.Add(new ToolStripSeparator());
-
-            var header = new ToolStripMenuItem("Standalone Pairs") { Enabled = false };
-            _contextMenu.Items.Add(header);
-
-            foreach (var pair in validStandalonePairs)
-            {
-                var item = new ToolStripMenuItem($"{pair.Source1}  ⇄  {pair.Source2}")
-                {
-                    Checked = _activeSettings.Source1.Equals(pair.Source1, StringComparison.OrdinalIgnoreCase) &&
-                              _activeSettings.Source2.Equals(pair.Source2, StringComparison.OrdinalIgnoreCase)
-                };
-                item.Click += (s, e) =>
-                {
-                    var updated = _activeSettings.Clone();
-                    updated.Source1 = pair.Source1;
-                    updated.Source1Color = pair.Color1Hex;
-                    updated.Source2 = pair.Source2;
-                    updated.Source2Color = pair.Color2Hex;
-                    SaveSettings(updated);
-                };
-                _contextMenu.Items.Add(item);
-            }
-        }
-
-        if (validCarouselPairs.Count == 0 && validStandalonePairs.Count == 0)
-        {
-            var emptyItem = new ToolStripMenuItem("No Source Pairs Configured") { Enabled = false };
-            _contextMenu.Items.Add(emptyItem);
-        }
-
-        _contextMenu.Items.Add(new ToolStripSeparator());
-        _contextMenu.Items.Add("Settings...", null, (s, e) => ShowSettings());
-        _contextMenu.Items.Add("Exit", null, (s, e) => ExitApp());
-    }
-
     private AppSettings LoadSettings()
     {
         try
@@ -210,7 +129,7 @@ public class TrayApplicationContext : ApplicationContext
         _activeSettings = newSettings.Clone();
         PersistSettingsToDisk(_activeSettings);
         _crossfaderWorker?.UpdateSettings(_activeSettings, false);
-        if (_settingsForm != null && !_settingsForm.IsDisposed)
+        if (_settingsWindow != null && _settingsWindow.IsLoaded)
         {
             _crossfaderWorker?.SetSettingsWindowOpen(true, _activeSettings);
         }
@@ -242,9 +161,17 @@ public class TrayApplicationContext : ApplicationContext
         {
             _activeSettings = mutatedSettings;
             PersistSettingsToDisk(_activeSettings);
-            if (_settingsForm != null && !_settingsForm.IsDisposed && _settingsForm.IsHandleCreated)
+
+            var win = _settingsWindow;
+            if (win != null && !win.Dispatcher.HasShutdownStarted)
             {
-                _settingsForm.BeginInvoke(new Action(() => _settingsForm.SyncActiveSourcesFromCycle(mutatedSettings)));
+                win.Dispatcher.BeginInvoke(() =>
+                {
+                    if (win.IsLoaded)
+                    {
+                        win.SyncActiveSourcesFromCycle(mutatedSettings);
+                    }
+                });
             }
         });
         _crossfaderWorker.Start();
@@ -252,20 +179,91 @@ public class TrayApplicationContext : ApplicationContext
 
     private void ShowSettings()
     {
-        if (_settingsForm == null || _settingsForm.IsDisposed)
+        if (_settingsWindow == null || !_settingsWindow.IsLoaded)
         {
-            _settingsForm = new SettingsForm(_activeSettings.Clone(), this);
-            _settingsForm.FormClosed += (s, e) => NotifySettingsWindowState(false);
-            _settingsForm.Show();
+            _settingsWindow = new AudioCrossfader.Wpf.SettingsWindow(_activeSettings.Clone(), this);
+            System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(_settingsWindow);
+            _settingsWindow.Closed += (s, e) => NotifySettingsWindowState(false);
+            _settingsWindow.Show();
             NotifySettingsWindowState(true, _activeSettings);
         }
-        else
+        else if (_settingsWindow.WindowState == System.Windows.WindowState.Minimized)
         {
-            if (_settingsForm.WindowState == FormWindowState.Minimized)
-                _settingsForm.WindowState = FormWindowState.Normal;
-            _settingsForm.Activate();
-            _settingsForm.BringToFront();
+            _settingsWindow.WindowState = System.Windows.WindowState.Normal;
         }
+
+        _settingsWindow.Topmost = true;
+        _settingsWindow.Activate();
+        _settingsWindow.Topmost = false;
+        _settingsWindow.Focus();
+    }
+
+    private void PopulateTrayMenu()
+    {
+        _contextMenu.Items.Clear();
+        _activeSettings.EnsureCollectionsInitialized();
+
+        bool hasAnyChannels = false;
+        bool useSubmenus = _activeSettings.Collections.Count > 1;
+
+        foreach (var col in _activeSettings.Collections)
+        {
+            var validChannels = col.Channels
+                .Where(ch => !string.IsNullOrWhiteSpace(ch.Source1) && (ch.IsSingleMode || !string.IsNullOrWhiteSpace(ch.Source2)))
+                .ToList();
+
+            if (validChannels.Count == 0) continue;
+            hasAnyChannels = true;
+
+            string colName = string.IsNullOrWhiteSpace(col.Name) ? "Collection" : col.Name;
+
+            if (useSubmenus)
+            {
+                var colMenu = new ToolStripMenuItem(colName);
+                foreach (var ch in validChannels)
+                {
+                    colMenu.DropDownItems.Add(CreateChannelMenuItem(col, ch));
+                }
+                _contextMenu.Items.Add(colMenu);
+            }
+            else
+            {
+                _contextMenu.Items.Add(new ToolStripMenuItem(colName) { Enabled = false });
+                foreach (var ch in validChannels)
+                {
+                    _contextMenu.Items.Add(CreateChannelMenuItem(col, ch));
+                }
+            }
+        }
+
+        if (!hasAnyChannels)
+        {
+            _contextMenu.Items.Add(new ToolStripMenuItem("No Channels Configured") { Enabled = false });
+        }
+
+        _contextMenu.Items.Add(new ToolStripSeparator());
+        _contextMenu.Items.Add("Settings...", null, (s, e) => ShowSettings());
+        _contextMenu.Items.Add("Exit", null, (s, e) => ExitApp());
+    }
+
+    private ToolStripMenuItem CreateChannelMenuItem(ChannelCollection col, AudioChannel ch)
+    {
+        string label = ch.IsSingleMode
+            ? $"{AudioCrossfaderWorker.GetResolvedLabel(ch.Source1)} (Volume)"
+            : $"{AudioCrossfaderWorker.GetResolvedLabel(ch.Source1)}  ⇄  {AudioCrossfaderWorker.GetResolvedLabel(ch.Source2)}";
+
+        var item = new ToolStripMenuItem(label)
+        {
+            Checked = _activeSettings.Source1.Equals(ch.Source1, StringComparison.OrdinalIgnoreCase) &&
+                      (ch.IsSingleMode || _activeSettings.Source2.Equals(ch.Source2, StringComparison.OrdinalIgnoreCase))
+        };
+        item.Click += (s, e) =>
+        {
+            var updated = _activeSettings.Clone();
+            updated.ApplyCollectionToActiveOverlayFields(col, ch);
+            SaveSettings(updated);
+        };
+        return item;
     }
 
     private void ExitApp()

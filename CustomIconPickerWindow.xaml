@@ -1,0 +1,169 @@
+<Window x:Class="AudioCrossfader.Wpf.CustomIconPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Custom Group Icon"
+        Width="480" Height="600"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="#1C1C1C"
+        Foreground="#F2F2F2"
+        FontFamily="Segoe UI"
+        FontSize="12.5"
+        AllowDrop="True"
+        Drop="Window_Drop"
+        DragOver="Window_DragOver">
+
+    <Window.Resources>
+        <Style x:Key="ModernBtn" TargetType="Button">
+            <Setter Property="Background" Value="#343434"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#464646"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#444444"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="#2A2A2A"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource ModernBtn}">
+            <Setter Property="Background" Value="#0078D4"/>
+            <Setter Property="BorderBrush" Value="#1E90FF"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#148AE6"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="#0064B4"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- TOP: BROWSE + HINT -->
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Icon Editor" FontSize="13.5" FontWeight="SemiBold" Foreground="#60CDFF"/>
+                <TextBlock Text="Drag &amp; drop an image or browse. Corners lock ratio; sides stretch." FontSize="11" Foreground="#A5A5A5"/>
+            </StackPanel>
+            <Button Grid.Column="1" Content="Reset Fit" Style="{StaticResource ModernBtn}" Margin="0,0,6,0" Height="28" Click="BtnResetFit_Click"/>
+            <Button Grid.Column="2" Content="Browse..." Style="{StaticResource PrimaryBtn}" Height="28" Click="BtnBrowse_Click"/>
+        </Grid>
+
+        <!-- CENTERED IMAGE EDITOR CANVAS -->
+        <Border Grid.Row="1" Background="#141416" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="8" Height="240">
+            <Canvas x:Name="EditorCanvas" Width="450" Height="240" Background="Transparent">
+                <Canvas.Clip>
+                    <RectangleGeometry Rect="0,0,450,240" RadiusX="7" RadiusY="7"/>
+                </Canvas.Clip>
+
+                <!-- Editable Image -->
+                <Image x:Name="EditableImage" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" Cursor="SizeAll"
+                       MouseLeftButtonDown="EditableImage_MouseDown" MouseMove="EditableImage_MouseMove" MouseLeftButtonUp="EditableImage_MouseUp"/>
+
+                <!-- Dimmed Mask Outside the 140x140 Center Crop Square (Left=155, Top=50) -->
+                <Path IsHitTestVisible="False" Fill="#AA0C0C0E">
+                    <Path.Data>
+                        <CombinedGeometry GeometryCombineMode="Exclude">
+                            <CombinedGeometry.Geometry1>
+                                <RectangleGeometry Rect="0,0,450,240"/>
+                            </CombinedGeometry.Geometry1>
+                            <CombinedGeometry.Geometry2>
+                                <RectangleGeometry Rect="155,50,140,140" RadiusX="10" RadiusY="10"/>
+                            </CombinedGeometry.Geometry2>
+                        </CombinedGeometry>
+                    </Path.Data>
+                </Path>
+
+                <!-- Crop Outline -->
+                <Border IsHitTestVisible="False" Canvas.Left="155" Canvas.Top="50" Width="140" Height="140"
+                        BorderBrush="#60CDFF" BorderThickness="2" CornerRadius="10"/>
+
+                <!-- Empty State Prompt -->
+                <TextBlock x:Name="TxtEmptyHint" IsHitTestVisible="False"
+                           Canvas.Left="0" Canvas.Top="110" Width="450"
+                           Text="Drop an image here or click Browse..."
+                           TextAlignment="Center" Foreground="#888888" FontWeight="SemiBold"/>
+
+                <!-- 8 Resize / Morph Handles -->
+                <Canvas x:Name="HandlesLayer"/>
+            </Canvas>
+        </Border>
+
+        <!-- BOTTOM: RECENT HISTORY ROW + SCROLLABLE SAVED ICONS ROW -->
+        <Border Grid.Row="2" Background="#242426" BorderBrush="#373737" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,10">
+            <StackPanel>
+                <!-- Recent History Row -->
+                <Grid Margin="0,0,0,4">
+                    <TextBlock Text="Recent History" FontSize="12" FontWeight="SemiBold" Foreground="#60CDFF"/>
+                    <TextBlock Text="Left-click: Load  •  Right-click: Save" FontSize="10.5" Foreground="#9A9A9A" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+                <UniformGrid x:Name="HistoryGrid" Columns="6" Rows="1" Margin="26,0,26,10"/>
+
+                <!-- Saved Icons Row -->
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Saved Icons" FontSize="12" FontWeight="SemiBold" Foreground="#60CDFF"/>
+                        <TextBlock Text="  (Right-click to remove)" FontSize="10.5" Foreground="#9A9A9A" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="+ Save Current" Style="{StaticResource ModernBtn}" Height="22" Padding="8,0" FontSize="11" Click="BtnSaveToLibrary_Click"/>
+                </Grid>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="26"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="BtnSavedPrev" Grid.Column="0" Content="◀" Style="{StaticResource ModernBtn}" Padding="0" Width="22" Height="36" VerticalAlignment="Center" Click="BtnSavedPrev_Click"/>
+                    <UniformGrid x:Name="SavedGrid" Grid.Column="1" Columns="6" Rows="1"/>
+                    <Button x:Name="BtnSavedNext" Grid.Column="2" Content="▶" Style="{StaticResource ModernBtn}" Padding="0" Width="22" Height="36" VerticalAlignment="Center" Click="BtnSavedNext_Click"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- ACTION BUTTONS -->
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="1" Content="Cancel" Style="{StaticResource ModernBtn}" Width="96" Height="30" Margin="0,0,8,0" Click="BtnCancel_Click"/>
+            <Button Grid.Column="2" Content="Apply Icon" Style="{StaticResource PrimaryBtn}" Width="110" Height="30" Click="BtnApply_Click"/>
+        </Grid>
+    </Grid>
+</Window>

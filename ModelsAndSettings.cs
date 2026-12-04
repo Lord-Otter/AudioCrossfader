@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.IO;
+using System.Text.Json.Serialization;
 
 public enum SettingsTabState
 {
@@ -166,10 +168,12 @@ public class MonitorOverlayConfig
     }
 }
 
-public class PairCollection
+public class ChannelCollection
 {
     public string Name { get; set; } = "Collection 1";
-    public List<CrossfadeCyclePair> Pairs { get; set; } = new List<CrossfadeCyclePair>();
+
+    [JsonPropertyName("Pairs")]
+    public List<AudioChannel> Channels { get; set; } = new List<AudioChannel>();
 
     // Per-Collection Hotkeys
     public int KeyUp { get; set; } = 0;
@@ -195,12 +199,12 @@ public class PairCollection
     public bool InvertCarouselScroll { get; set; } = false;
     public string CardOrderDirection { get; set; } = "Ascending";
 
-    public PairCollection Clone()
+    public ChannelCollection Clone()
     {
-        return new PairCollection
+        return new ChannelCollection
         {
             Name = this.Name,
-            Pairs = this.Pairs.Select(p => p.Clone()).ToList(),
+            Channels = this.Channels.Select(c => c.Clone()).ToList(),
             KeyUp = this.KeyUp,
             KeyDown = this.KeyDown,
             KeyMute = this.KeyMute,
@@ -224,7 +228,7 @@ public class PairCollection
     }
 }
 
-public class CrossfadeCyclePair
+public class AudioChannel
 {
     public string Source1 { get; set; } = "";
     public string Color1Hex { get; set; } = "#0E0466";
@@ -240,28 +244,28 @@ public class CrossfadeCyclePair
     public string ControlMode { get; set; } = "Volume";
     public bool InvertDirection { get; set; } = false;
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public ControlModeState ModeState
     {
         get => ControlModeStateMachine.ParseState(ControlMode);
         set => ControlMode = ControlModeStateMachine.ToDisplayName(value);
     }
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool IsVolumeMode => ModeState == ControlModeState.Volume;
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool IsSingleMode => IsVolumeMode;
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool IsBalanceMode => ModeState == ControlModeState.Balance;
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool IsCrossfadeMode => ModeState == ControlModeState.Crossfade;
 
-    public CrossfadeCyclePair Clone()
+    public AudioChannel Clone()
     {
-        return new CrossfadeCyclePair
+        return new AudioChannel
         {
             Source1 = this.Source1,
             Color1Hex = this.Color1Hex,
@@ -307,16 +311,16 @@ public static class KeybindHelper
 {
     public const int VkMask = 0x0000FFFF;
 
-    public static int CreateBinding(Keys keyCode, Keys modifiers)
+    public static int CreateBinding(System.Windows.Forms.Keys keyCode, System.Windows.Forms.Keys modifiers)
     {
-        return (int)(keyCode & Keys.KeyCode) | (int)(modifiers & Keys.Modifiers);
+        return (int)(keyCode & System.Windows.Forms.Keys.KeyCode) | (int)(modifiers & System.Windows.Forms.Keys.Modifiers);
     }
 
     public static int GetPrimaryVk(int binding) => binding & VkMask;
 
-    public static bool HasCtrl(int binding) => ((Keys)binding & Keys.Control) == Keys.Control;
-    public static bool HasAlt(int binding) => ((Keys)binding & Keys.Alt) == Keys.Alt;
-    public static bool HasShift(int binding) => ((Keys)binding & Keys.Shift) == Keys.Shift;
+    public static bool HasCtrl(int binding) => ((System.Windows.Forms.Keys)binding & System.Windows.Forms.Keys.Control) == System.Windows.Forms.Keys.Control;
+    public static bool HasAlt(int binding) => ((System.Windows.Forms.Keys)binding & System.Windows.Forms.Keys.Alt) == System.Windows.Forms.Keys.Alt;
+    public static bool HasShift(int binding) => ((System.Windows.Forms.Keys)binding & System.Windows.Forms.Keys.Shift) == System.Windows.Forms.Keys.Shift;
 
     public static string FormatKeybind(int binding)
     {
@@ -328,37 +332,27 @@ public static class KeybindHelper
         if (HasAlt(binding)) parts.Add("Alt");
         if (HasShift(binding)) parts.Add("Shift");
 
-        Keys key = (Keys)vk;
+        var key = (System.Windows.Forms.Keys)vk;
         string keyLabel = key switch
         {
-            Keys.Up => "Up Arrow",
-            Keys.Down => "Down Arrow",
-            Keys.Left => "Left Arrow",
-            Keys.Right => "Right Arrow",
-            Keys.Space => "Space",
-            Keys.Return => "Enter",
-            Keys.Back => "Backspace",
-            Keys.Tab => "Tab",
-            Keys.Escape => "Escape",
-            Keys.Prior => "Page Up",
-            Keys.Next => "Page Down",
-            Keys.Oemplus => "Plus (+)",
-            Keys.OemMinus => "Minus (-)",
+            System.Windows.Forms.Keys.Up => "Up Arrow",
+            System.Windows.Forms.Keys.Down => "Down Arrow",
+            System.Windows.Forms.Keys.Left => "Left Arrow",
+            System.Windows.Forms.Keys.Right => "Right Arrow",
+            System.Windows.Forms.Keys.Space => "Space",
+            System.Windows.Forms.Keys.Return => "Enter",
+            System.Windows.Forms.Keys.Back => "Backspace",
+            System.Windows.Forms.Keys.Tab => "Tab",
+            System.Windows.Forms.Keys.Escape => "Escape",
+            System.Windows.Forms.Keys.Prior => "Page Up",
+            System.Windows.Forms.Keys.Next => "Page Down",
+            System.Windows.Forms.Keys.Oemplus => "Plus (+)",
+            System.Windows.Forms.Keys.OemMinus => "Minus (-)",
             _ => key.ToString()
         };
 
         parts.Add(keyLabel);
         return string.Join(" + ", parts);
-    }
-
-    public static string FormatLiveModifiers(Keys modifiers)
-    {
-        List<string> parts = new List<string>();
-        if ((modifiers & Keys.Control) == Keys.Control) parts.Add("Ctrl");
-        if ((modifiers & Keys.Alt) == Keys.Alt) parts.Add("Alt");
-        if ((modifiers & Keys.Shift) == Keys.Shift) parts.Add("Shift");
-        if (parts.Count == 0) return "Press keys... (Esc = Clear)";
-        return string.Join(" + ", parts) + " + ...";
     }
 }
 
@@ -373,24 +367,19 @@ public class AppSettings
 
     public bool FollowActiveMonitor { get; set; } = false;
     public List<MonitorOverlayConfig> MonitorConfigs { get; set; } = new List<MonitorOverlayConfig>();
-
     public List<ProgramGroup> Groups { get; set; } = new List<ProgramGroup>();
 
-    public List<CrossfadeCyclePair> CrossfadeCycleList { get; set; } = new List<CrossfadeCyclePair>
-    {
-        new CrossfadeCyclePair { Source1 = "chrome.exe", Color1Hex = "#1B3B5A", Source2 = "firefox.exe", Color2Hex = "#4A2040" }
-    };
-
-    public List<CrossfadeCyclePair> StandalonePairs { get; set; } = new List<CrossfadeCyclePair>();
+    [JsonIgnore]
+    public List<AudioChannel> CrossfadeCycleList { get; set; } = new List<AudioChannel>();
 
     public List<string> RecentPrograms { get; set; } = new List<string> { "chrome.exe", "firefox.exe" };
     public Dictionary<string, string> KnownExecutablePaths { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public bool RunOnStartup { get; set; } = false;
 
     public string GlobalMuteMode { get; set; } = "Cycle R → L";
-    public int CrossfadeKeyUp { get; set; } = 0x7E;    // VK_F15
-    public int CrossfadeKeyMute { get; set; } = 0x7F;  // VK_F16
-    public int CrossfadeKeyDown { get; set; } = 0x80;  // VK_F17
+    public int CrossfadeKeyUp { get; set; } = 0x7E;
+    public int CrossfadeKeyMute { get; set; } = 0x7F;
+    public int CrossfadeKeyDown { get; set; } = 0x80;
 
     public int QuickSwapKey { get; set; } = 0;
     public int CycleNextKey { get; set; } = 0;
@@ -400,8 +389,10 @@ public class AppSettings
     public string MutedColor { get; set; } = "#FF4757";
     public List<string> PinnedCustomColors { get; set; } = new List<string>();
     public List<string> RecentCustomColors { get; set; } = new List<string>();
+    public List<string> RecentCustomIcons { get; set; } = new List<string>();
+    public List<string> SavedCustomIcons { get; set; } = new List<string>();
 
-    public List<PairCollection> Collections { get; set; } = new List<PairCollection>();
+    public List<ChannelCollection> Collections { get; set; } = new List<ChannelCollection>();
     public int ActiveCollectionIndex { get; set; } = 0;
     public string CarouselBackdropColor { get; set; } = "#0F0F12";
 
@@ -410,87 +401,38 @@ public class AppSettings
         if (Collections != null && Collections.Count > 0)
             return;
 
-        Collections = new List<PairCollection>();
-
-        if (CrossfadeCycleList != null && CrossfadeCycleList.Count > 0)
+        Collections = new List<ChannelCollection>
         {
-            string normMode = CarouselMode.StartsWith("Compact", StringComparison.OrdinalIgnoreCase) ? "Compact"
-                : (CarouselMode.StartsWith("Minimal", StringComparison.OrdinalIgnoreCase) ? "Minimal"
-                : (CarouselMode.Equals("None", StringComparison.OrdinalIgnoreCase) ? "None" : "Full"));
-
-            Collections.Add(new PairCollection
-            {
-                Name = "Main Collection",
-                Pairs = CrossfadeCycleList.Select(p => p.Clone()).ToList(),
-                KeyUp = CrossfadeKeyUp,
-                KeyDown = CrossfadeKeyDown,
-                KeyMute = CrossfadeKeyMute,
-                MuteMode = GlobalMuteMode,
-                CycleNextKey = GetEffectiveCycleNextKey(),
-                CyclePrevKey = CyclePrevKey,
-                CarouselMode = normMode,
-                CarouselMotionStyle = CarouselMotionStyle,
-                LastFullCarouselStyle = LastFullCarouselStyle,
-                LastCompactCarouselStyle = LastCompactCarouselStyle,
-                LastMinimalCarouselStyle = LastMinimalCarouselStyle,
-                AlwaysShowPreviews = string.Equals(NeighborPreviewVisibility, "Always", StringComparison.OrdinalIgnoreCase),
-                EnableCarouselAnimation = EnableCarouselAnimation,
-                CarouselBackgroundEnabled = CarouselBackgroundEnabled,
-                CarouselBackdropColor = CarouselBackdropColor,
-                CarouselOpenSpeed = CarouselOpenSpeed,
-                CarouselAnimationSpeed = CarouselAnimationSpeed,
-                InvertCarouselScroll = InvertCarouselScroll,
-                CardOrderDirection = CardOrderDirection
-            });
-        }
-
-        if (StandalonePairs != null && StandalonePairs.Count > 0)
-        {
-            for (int i = 0; i < StandalonePairs.Count; i++)
-            {
-                var sp = StandalonePairs[i].Clone();
-                Collections.Add(new PairCollection
-                {
-                    Name = $"Standalone {i + 1}",
-                    Pairs = new List<CrossfadeCyclePair> { sp },
-                    KeyUp = sp.KeyUp,
-                    KeyDown = sp.KeyDown,
-                    KeyMute = sp.KeyMute,
-                    MuteMode = string.IsNullOrWhiteSpace(sp.MuteMode) || sp.MuteMode == "Use Global" ? GlobalMuteMode : sp.MuteMode,
-                    CarouselMode = "None"
-                });
-            }
-        }
-
-        if (Collections.Count == 0)
-        {
-            Collections.Add(new PairCollection
+            new ChannelCollection
             {
                 Name = "Collection 1",
-                Pairs = new List<CrossfadeCyclePair>
+                Channels = new List<AudioChannel>
                 {
-                    new CrossfadeCyclePair { Source1 = "chrome.exe", Color1Hex = "#1B3B5A", Source2 = "firefox.exe", Color2Hex = "#4A2040" }
+                    new AudioChannel { Source1 = "chrome.exe", Color1Hex = "#1B3B5A", Source2 = "firefox.exe", Color2Hex = "#4A2040" }
                 },
                 KeyUp = CrossfadeKeyUp,
                 KeyDown = CrossfadeKeyDown,
                 KeyMute = CrossfadeKeyMute
-            });
-        }
+            }
+        };
     }
 
-    public void ApplyCollectionToActiveOverlayFields(PairCollection col, CrossfadeCyclePair? activePair = null)
+    public void ApplyCollectionToActiveOverlayFields(ChannelCollection col, AudioChannel? activeChannel = null)
     {
-        var pair = activePair ?? col.Pairs.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p.Source1) && (p.IsSingleMode || !string.IsNullOrWhiteSpace(p.Source2))) ?? col.Pairs.FirstOrDefault();
-        if (pair != null)
+        var ch = activeChannel
+            ?? col.Channels.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p.Source1) && (p.IsSingleMode || !string.IsNullOrWhiteSpace(p.Source2)))
+            ?? col.Channels.FirstOrDefault();
+
+        if (ch != null)
         {
-            Source1 = NormalizeExeName(pair.Source1);
-            Source1Color = pair.Color1Hex;
-            Source2 = pair.IsSingleMode ? "" : NormalizeExeName(pair.Source2);
-            Source2Color = pair.Color2Hex;
-            ActiveControlMode = pair.ControlMode;
+            Source1 = NormalizeExeName(ch.Source1);
+            Source1Color = ch.Color1Hex;
+            Source2 = ch.IsSingleMode ? "" : NormalizeExeName(ch.Source2);
+            Source2Color = ch.Color2Hex;
+            ActiveControlMode = ch.ControlMode;
         }
 
-        CrossfadeCycleList = col.Pairs.Select(p => p.Clone()).ToList();
+        CrossfadeCycleList = col.Channels.Select(p => p.Clone()).ToList();
         CarouselMode = col.CarouselMode;
         CarouselMotionStyle = col.CarouselMotionStyle;
         LastFullCarouselStyle = col.LastFullCarouselStyle;
@@ -530,8 +472,7 @@ public class AppSettings
     public bool FadeBgColorWithVolume { get; set; } = true;
     public bool KeepOverlayOnWhileSettingsOpen { get; set; } = false;
 
-
-    public string CarouselMode { get; set; } = "Full Carousel"; // "None", "Full Carousel", "Compact Carousel", "Minimal Carousel"
+    public string CarouselMode { get; set; } = "Full";
     public string CarouselMotionStyle { get; set; } = "3D Floating Pills";
     public string LastFullCarouselStyle { get; set; } = "3D Floating Pills";
     public string LastCompactCarouselStyle { get; set; } = "Top/Bottom Preview Morph";
@@ -562,15 +503,12 @@ public class AppSettings
     public string OverlayLevelMode { get; set; } = "Both";
 
     public int GetEffectiveCycleNextKey() => CycleNextKey != 0 ? CycleNextKey : QuickSwapKey;
-
     public string ActiveControlMode { get; set; } = "Volume";
 
-    public IEnumerable<CrossfadeCyclePair> GetAllConfiguredPairs()
-    {
-        if (Collections != null && Collections.Count > 0)
-            return Collections.SelectMany(c => c.Pairs);
-        return CrossfadeCycleList.Concat(StandalonePairs);
-    }
+    public IEnumerable<AudioChannel> GetAllConfiguredPairs() =>
+        (Collections != null && Collections.Count > 0)
+            ? Collections.SelectMany(c => c.Channels)
+            : CrossfadeCycleList;
 
     public AppSettings Clone()
     {
@@ -582,7 +520,6 @@ public class AppSettings
             Source2Color = this.Source2Color,
             Groups = this.Groups.Select(g => g.Clone()).ToList(),
             CrossfadeCycleList = this.CrossfadeCycleList.Select(c => c.Clone()).ToList(),
-            StandalonePairs = this.StandalonePairs.Select(c => c.Clone()).ToList(),
             RecentPrograms = new List<string>(this.RecentPrograms),
             KnownExecutablePaths = new Dictionary<string, string>(this.KnownExecutablePaths, StringComparer.OrdinalIgnoreCase),
             RunOnStartup = this.RunOnStartup,
@@ -597,6 +534,8 @@ public class AppSettings
             MutedColor = this.MutedColor,
             PinnedCustomColors = new List<string>(this.PinnedCustomColors),
             RecentCustomColors = new List<string>(this.RecentCustomColors),
+            RecentCustomIcons = new List<string>(this.RecentCustomIcons),
+            SavedCustomIcons = new List<string>(this.SavedCustomIcons),
             UseSourceBackgroundColors = this.UseSourceBackgroundColors,
             FadeBgColorWithVolume = this.FadeBgColorWithVolume,
             KeepOverlayOnWhileSettingsOpen = this.KeepOverlayOnWhileSettingsOpen,
@@ -629,7 +568,9 @@ public class AppSettings
             FollowActiveMonitor = this.FollowActiveMonitor,
             MonitorConfigs = this.MonitorConfigs.Select(m => m.Clone()).ToList(),
             ActiveControlMode = this.ActiveControlMode,
-            Collections = this.Collections.Select(c => c.Clone()).ToList(), ActiveCollectionIndex = this.ActiveCollectionIndex, CarouselBackdropColor = this.CarouselBackdropColor,
+            Collections = this.Collections.Select(c => c.Clone()).ToList(),
+            ActiveCollectionIndex = this.ActiveCollectionIndex,
+            CarouselBackdropColor = this.CarouselBackdropColor
         };
     }
 

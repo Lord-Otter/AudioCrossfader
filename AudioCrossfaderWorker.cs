@@ -68,7 +68,6 @@ public class AudioCrossfaderWorker
     private readonly Action<AppSettings>? _onRuntimeSettingsMutated;
 
     private readonly Dictionary<string, PairRuntimeState> _pairStates = new(StringComparer.OrdinalIgnoreCase);
-    private int _cfCycleIndex = -1;
     private int _activeCollectionIndex = 0;
     private readonly List<int> _collectionPairIndices = new();
     private string _hudSource1 = "";
@@ -124,7 +123,6 @@ public class AudioCrossfaderWorker
         {
             state = new PairRuntimeState
             {
-                // Standard volume starts at 100% (1.0f); Crossfade starts at center (0.5f)
                 TargetPosition = isSingle ? 1.0f : 0.5f,
                 VisualPosition = isSingle ? 1.0f : 0.5f
             };
@@ -137,7 +135,6 @@ public class AudioCrossfaderWorker
     {
         if (isSingleSource)
         {
-            // Toggle between Unmuted (0) and Source1 Muted (2) regardless of cycle setting
             return currentState == 0 ? 2 : 0;
         }
 
@@ -149,22 +146,6 @@ public class AudioCrossfaderWorker
             "Mute Right"  => currentState == 1 ? 0 : 1,
             _             => currentState switch { 1 => 2, 2 => 0, _ => 1 }
         };
-    }
-
-    private string ResolveEffectiveMuteMode(string? pairMuteMode)
-    {
-        if (string.IsNullOrWhiteSpace(pairMuteMode) ||
-            pairMuteMode.Equals("Use Global", StringComparison.OrdinalIgnoreCase) ||
-            pairMuteMode.Equals("Default", StringComparison.OrdinalIgnoreCase))
-        {
-            return _settings.GlobalMuteMode;
-        }
-        return pairMuteMode;
-    }
-
-    private string GetCarouselActiveMuteMode()
-    {
-        return _settings.GlobalMuteMode;
     }
 
     private void SnapHudToCarouselPair()
@@ -188,7 +169,7 @@ public class AudioCrossfaderWorker
         for (int c = 0; c < _settings.Collections.Count; c++)
         {
             var col = _settings.Collections[c];
-            int idx = Math.Clamp(_collectionPairIndices[c], 0, Math.Max(0, col.Pairs.Count - 1));
+            int idx = Math.Clamp(_collectionPairIndices[c], 0, Math.Max(0, col.Channels.Count - 1));
             _collectionPairIndices[c] = idx;
         }
 
@@ -201,20 +182,20 @@ public class AudioCrossfaderWorker
         colIndex = Math.Clamp(colIndex, 0, _settings.Collections.Count - 1);
         var col = _settings.Collections[colIndex];
 
-        var validPairs = col.Pairs
+        var validChannels = col.Channels
             .Where(p => !string.IsNullOrWhiteSpace(p.Source1) && (p.IsSingleMode || !string.IsNullOrWhiteSpace(p.Source2)))
             .ToList();
-        if (validPairs.Count == 0) return;
+        if (validChannels.Count == 0) return;
 
-        pairIndex = ((pairIndex % validPairs.Count) + validPairs.Count) % validPairs.Count;
-        var activePair = validPairs[pairIndex];
+        pairIndex = ((pairIndex % validChannels.Count) + validChannels.Count) % validChannels.Count;
+        var activeChannel = validChannels[pairIndex];
 
         bool collectionChanged = (_activeCollectionIndex != colIndex);
         _activeCollectionIndex = colIndex;
         _settings.ActiveCollectionIndex = colIndex;
         _collectionPairIndices[colIndex] = pairIndex;
 
-        _settings.ApplyCollectionToActiveOverlayFields(col, activePair);
+        _settings.ApplyCollectionToActiveOverlayFields(col, activeChannel);
         SnapHudToCarouselPair();
 
         if (pushStyleToOverlays && collectionChanged)
@@ -234,14 +215,18 @@ public class AudioCrossfaderWorker
 
         lock (_stateLock)
         {
+            _settings.EnsureCollectionsInitialized();
+            if (_settings.Collections.Count == 0) return (displayItems, newActiveIdx);
+
+            colIndex = Math.Clamp(colIndex, 0, _settings.Collections.Count - 1);
             var col = _settings.Collections[colIndex];
-            var validPairs = col.Pairs
+            var validChannels = col.Channels
                 .Where(p => !string.IsNullOrWhiteSpace(p.Source1) && (p.IsSingleMode || !string.IsNullOrWhiteSpace(p.Source2)))
                 .ToList();
 
-            if (validPairs.Count > 0)
+            if (validChannels.Count > 0)
             {
-                foreach (var cp in validPairs)
+                foreach (var cp in validChannels)
                 {
                     foreach (var exe in _settings.ResolveExecutables(cp.Source1))
                         sessionCache.SetVolumeForProcessKey(AppSettings.NormalizeProcessKey(exe), 1.0f);
@@ -252,14 +237,17 @@ public class AudioCrossfaderWorker
                     }
                 }
 
-                int currentIdx = (_collectionPairIndices[colIndex] >= 0 && _collectionPairIndices[colIndex] < validPairs.Count)
+                while (_collectionPairIndices.Count <= colIndex)
+                    _collectionPairIndices.Add(0);
+
+                int currentIdx = (_collectionPairIndices[colIndex] >= 0 && _collectionPairIndices[colIndex] < validChannels.Count)
                     ? _collectionPairIndices[colIndex]
                     : 0;
-                newActiveIdx = ((currentIdx + direction) % validPairs.Count + validPairs.Count) % validPairs.Count;
+                newActiveIdx = ((currentIdx + direction) % validChannels.Count + validChannels.Count) % validChannels.Count;
 
                 ActivateCollectionOnHud(colIndex, newActiveIdx, pushStyleToOverlays: true);
 
-                foreach (var p in validPairs)
+                foreach (var p in validChannels)
                 {
                     string s1 = NormalizeSourceIdentifier(p.Source1);
                     string s2 = p.IsSingleMode ? "" : NormalizeSourceIdentifier(p.Source2);
@@ -399,7 +387,7 @@ public class AudioCrossfaderWorker
 
     public void PreviewOverlay(AppSettings draftSettings, bool isColorPickerLive = false, bool visualOnly = false, bool animateTransition = true)
     {
-        _colorPickerOpen = isColorPickerOpenOrLive(isColorPickerLive);
+        _colorPickerOpen = isColorPickerLive;
         lock (_stateLock)
         {
             _pendingPreviewSettings = draftSettings.Clone();
@@ -408,8 +396,6 @@ public class AudioCrossfaderWorker
         _previewAnimateTransition = animateTransition;
         _previewRequestedFlag = true;
     }
-
-    private static bool isColorPickerOpenOrLive(bool isLive) => isLive;
 
     private static bool MonitorLayoutMatches(AppSettings? a, AppSettings b)
     {
@@ -475,75 +461,6 @@ public class AudioCrossfaderWorker
         }
     }
 
-    private void ShowPairOnHudTemporarily(CrossfadeCyclePair pair)
-    {
-        _hudSource1 = NormalizeSourceIdentifier(pair.Source1);
-        _hudSource1Color = pair.Color1Hex;
-        _hudSource2 = pair.IsVolumeMode ? "" : NormalizeSourceIdentifier(pair.Source2);
-        _hudSource2Color = pair.Color2Hex;
-        _hudIsStandalone = true;
-        _hudModeState = pair.ModeState;
-    }
-
-    private (List<CycleDisplayItem> items, int activeIndex) PerformCycleStep(AudioSessionCache sessionCache, int direction)
-    {
-        List<CycleDisplayItem> displayItems = new List<CycleDisplayItem>();
-        int newActiveIdx = 0;
-
-        lock (_stateLock)
-        {
-            var validPairs = _settings.CrossfadeCycleList
-                .Where(p => !string.IsNullOrWhiteSpace(p.Source1) && (p.IsSingleMode || !string.IsNullOrWhiteSpace(p.Source2)))
-                .Select(p => new CrossfadeCyclePair
-                {
-                    Source1 = NormalizeSourceIdentifier(p.Source1),
-                    Color1Hex = p.Color1Hex,
-                    Source2 = p.IsSingleMode ? "" : NormalizeSourceIdentifier(p.Source2),
-                    Color2Hex = p.Color2Hex,
-                    ControlMode = p.ControlMode,
-                    InvertDirection = p.InvertDirection
-                })
-                .ToList();
-
-            if (validPairs.Count > 0)
-            {
-                foreach (var cp in validPairs)
-                {
-                    foreach (var exe in _settings.ResolveExecutables(cp.Source1))
-                        sessionCache.SetVolumeForProcessKey(AppSettings.NormalizeProcessKey(exe), 1.0f);
-                    if (!cp.IsSingleMode)
-                    {
-                        foreach (var exe in _settings.ResolveExecutables(cp.Source2))
-                            sessionCache.SetVolumeForProcessKey(AppSettings.NormalizeProcessKey(exe), 1.0f);
-                    }
-                }
-
-                int currentIdx = (_cfCycleIndex >= 0 && _cfCycleIndex < validPairs.Count) ? _cfCycleIndex : 0;
-                newActiveIdx = ((currentIdx + direction) % validPairs.Count + validPairs.Count) % validPairs.Count;
-
-                var nextPair = validPairs[newActiveIdx];
-                _settings.Source1 = nextPair.Source1;
-                _settings.Source1Color = nextPair.Color1Hex;
-                _settings.Source2 = nextPair.IsSingleMode ? "" : nextPair.Source2;
-                _settings.Source2Color = nextPair.Color2Hex;
-                _settings.ActiveControlMode = nextPair.ControlMode;
-                _cfCycleIndex = newActiveIdx;
-                SnapHudToCarouselPair();
-
-                foreach (var p in validPairs)
-                {
-                    displayItems.Add(new CycleDisplayItem(
-                        GetResolvedLabel(p.Source1), p.Source1, p.Color1Hex,
-                        p.IsSingleMode ? "" : GetResolvedLabel(p.Source2), p.Source2, p.Color2Hex,
-                        p.IsSingleMode));
-                }
-
-                _onRuntimeSettingsMutated?.Invoke(_settings.Clone());
-            }
-        }
-        return (displayItems, newActiveIdx);
-    }
-
     private void RunLoop(CancellationToken token)
     {
         using AudioSessionCache sessionCache = new AudioSessionCache();
@@ -584,7 +501,6 @@ public class AudioCrossfaderWorker
         }
 
         DateTime lastActiveInputUtc = DateTime.UtcNow;
-
         List<CollectionKeyTrackers> collectionTrackers = new();
 
         while (!token.IsCancellationRequested)
@@ -610,19 +526,6 @@ public class AudioCrossfaderWorker
                 }
 
                 var cfgToShow = previewCfg ?? _settings.Clone();
-
-                if (!visualOnly)
-                {
-                    var firstCarousel = cfgToShow.CrossfadeCycleList.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p.Source1) && (p.IsSingleMode || !string.IsNullOrWhiteSpace(p.Source2)));
-                    if (firstCarousel != null)
-                    {
-                        cfgToShow.Source1 = NormalizeSourceIdentifier(firstCarousel.Source1);
-                        cfgToShow.Source1Color = firstCarousel.Color1Hex;
-                        cfgToShow.Source2 = firstCarousel.IsSingleMode ? "" : NormalizeSourceIdentifier(firstCarousel.Source2);
-                        cfgToShow.Source2Color = firstCarousel.Color2Hex;
-                        cfgToShow.ActiveControlMode = firstCarousel.ControlMode;
-                    }
-                }
 
                 if (_overlays.Count == 0 || !MonitorLayoutMatches(_lastAppliedOverlayMonitorSettings, cfgToShow))
                 {
@@ -668,7 +571,6 @@ public class AudioCrossfaderWorker
             bool altDown = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
             bool shiftDown = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
 
-            float stepIncrement = (Math.Clamp(_settings.StepSize, 1, 100) / 2.0f) / 100.0f;
             float lerpFactor = Math.Clamp(_settings.InterpolationSpeed, 5, 100) / 100.0f;
 
             var now = DateTime.UtcNow;
@@ -683,10 +585,10 @@ public class AudioCrossfaderWorker
             for (int cIdx = 0; cIdx < collections.Count; cIdx++)
             {
                 var col = collections[cIdx];
-                var validPairs = col.Pairs
+                var validChannels = col.Channels
                     .Where(p => !string.IsNullOrWhiteSpace(p.Source1) && (p.IsSingleMode || !string.IsNullOrWhiteSpace(p.Source2)))
                     .ToList();
-                if (validPairs.Count == 0) continue;
+                if (validChannels.Count == 0) continue;
 
                 var tracker = collectionTrackers[cIdx];
 
@@ -726,17 +628,17 @@ public class AudioCrossfaderWorker
 
                 if (upSteps > 0 || downSteps > 0 || muteSteps > 0)
                 {
-                    int activePairIdx = Math.Clamp(_collectionPairIndices[cIdx], 0, validPairs.Count - 1);
-                    var activePair = validPairs[activePairIdx];
+                    int activePairIdx = Math.Clamp(_collectionPairIndices[cIdx], 0, validChannels.Count - 1);
+                    var activeChannel = validChannels[activePairIdx];
 
                     lock (_stateLock)
                     {
                         ActivateCollectionOnHud(cIdx, activePairIdx, pushStyleToOverlays: true);
                     }
 
-                    float baseSign = activePair.IsSingleMode ? 1.0f : -1.0f;
-                    float dirMultiplier = activePair.InvertDirection ? -baseSign : baseSign;
-                    float divisor = (activePair.ModeState == ControlModeState.Balance) ? 2.0f : 1.0f;
+                    float baseSign = activeChannel.IsSingleMode ? 1.0f : -1.0f;
+                    float dirMultiplier = activeChannel.InvertDirection ? -baseSign : baseSign;
+                    float divisor = (activeChannel.ModeState == ControlModeState.Balance) ? 2.0f : 1.0f;
                     float stepInc = (Math.Clamp(_settings.StepSize, 1, 100) / divisor) / 100.0f;
 
                     var pState = GetOrCreatePairState(_hudSource1, _hudSource2, _hudIsSingleSource);
@@ -748,18 +650,17 @@ public class AudioCrossfaderWorker
                     }
                     if (upSteps > 0)
                     {
-                        StepCrossfadeState(pState, dirMultiplier * stepInc * upSteps, activePair.ModeState);
+                        StepCrossfadeState(pState, dirMultiplier * stepInc * upSteps, activeChannel.ModeState);
                     }
                     if (downSteps > 0)
                     {
-                        StepCrossfadeState(pState, -dirMultiplier * stepInc * downSteps, activePair.ModeState);
+                        StepCrossfadeState(pState, -dirMultiplier * stepInc * downSteps, activeChannel.ModeState);
                     }
 
                     physicalInputRegistered = true;
                 }
             }
 
-            // 3. Step visual interpolation for whichever pair is currently displayed on the HUD
             var currentDisplayState = GetOrCreatePairState(_hudSource1, _hudSource2, _hudIsSingleSource);
             bool isAnimating = false;
 
@@ -832,10 +733,9 @@ public class AudioCrossfaderWorker
             return Math.Clamp(val, 0.0f, 1.0f);
         }
 
-        // Standard volume mode or disabled center detent -> step linearly without pausing at 50%
         if (isSingleSource || !_settings.EnableEqualizationBuffer)
         {
-            state.TargetPosition = SnapEndpoints(state.TargetPosition + delta); // Removed the double * 2.0f multiplier
+            state.TargetPosition = SnapEndpoints(state.TargetPosition + delta);
             return;
         }
 

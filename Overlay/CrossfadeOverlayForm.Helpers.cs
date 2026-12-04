@@ -117,6 +117,19 @@ public partial class CrossfadeOverlayForm
         g.DrawPath(borderPen, barPath);
     }
 
+    private float GetMonitorDpiScale(Screen targetScreen)
+    {
+        try
+        {
+            using Graphics g = this.CreateGraphics();
+            return Math.Clamp(g.DpiX / 96f, 1.0f, 3.0f);
+        }
+        catch
+        {
+            return 1.0f;
+        }
+    }
+
     private void DrawSingleNeighborPreviewBox(Graphics g, RectangleF boxRect, CycleDisplayItem item, float scale, bool? isLeftSide = null, int alpha = 230)
     {
         if (boxRect.Width <= 4f || boxRect.Height <= 4f || alpha <= 8) return;
@@ -146,8 +159,6 @@ public partial class CrossfadeOverlayForm
         GraphicsState clipState = g.Save();
         g.SetClip(boxPath, CombineMode.Intersect);
 
-        // Because the preview box is 50% overlapped by the main card, we place the color split & icons
-        // in the exposed outer half (left half for the left box, right half for the right box) so they are clearly visible!
         RectangleF visibleZone = isLeftSide == true
             ? new RectangleF(boxRect.X, boxRect.Y, boxRect.Width * 0.54f, boxRect.Height)
             : (isLeftSide == false
@@ -161,7 +172,6 @@ public partial class CrossfadeOverlayForm
         }
         else if (isLeftSide.HasValue)
         {
-            // Top/bottom split inside the exposed wing so both source colors and both icons are visible!
             float halfH = boxRect.Height / 2f;
             using SolidBrush b1 = new SolidBrush(Color.FromArgb(alpha, col1));
             using SolidBrush b2 = new SolidBrush(Color.FromArgb(alpha, col2));
