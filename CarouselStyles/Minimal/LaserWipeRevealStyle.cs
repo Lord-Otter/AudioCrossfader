@@ -1,82 +1,63 @@
-using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.Windows;
+using System.Windows.Media;
 
-public partial class CrossfadeOverlayForm
+using WpfColor = System.Windows.Media.Color;
+using WpfPen = System.Windows.Media.Pen;
+using WpfPoint = System.Windows.Point;
+
+namespace AudioCrossfader.Wpf;
+
+public sealed class LaserWipeRevealStyle : ICarouselStyle
 {
-    public sealed class LaserWipeRevealStyle : ICarouselStyle
+    public string DisplayName => "Laser Wipe Reveal";
+    public CarouselCategory Category => CarouselCategory.Minimal;
+    public int SortOrder => 40;
+
+    public void Render(CrossfadeOverlayWindow host, DrawingContext dc, Rect heroRect, double baseH, double scale)
     {
-        public string DisplayName => "Laser Wipe Reveal";
-        public CarouselCategory Category => CarouselCategory.Minimal;
-        public int SortOrder => 40;
+        double t = 1.0 - Math.Clamp(host._compactTransitionProgress, 0f, 1f);
+        double ease = 0.5 - 0.5 * Math.Cos(t * Math.PI);
+        double radius = CrossfadeOverlayWindow.GetWin11CornerRadius(scale);
 
-        public void Render(CrossfadeOverlayForm host, Graphics g, RectangleF heroRect, int baseH, float scale) =>
-            host.DrawCompactLaserWipeHero(g, heroRect, baseH, scale);
-    }
+        var (oldLeft, oldRight) = host.ComputeItemHeroColors(host._outgoingCompactItem.Color1Hex, host._outgoingCompactItem.Color2Hex, host._outgoingCompactItem.IsSingleSource);
+        var cardGeo = new RectangleGeometry(heroRect, radius, radius);
 
-    private void DrawCompactLaserWipeHero(Graphics g, RectangleF heroRect, int baseH, float scale)
-    {
-        float t = 1.0f - Math.Clamp(_compactTransitionProgress, 0f, 1f);
-        float ease = 0.5f - 0.5f * MathF.Cos(t * MathF.PI);
-        float radius = GetWin11CornerRadius(scale);
+        double lineX = host._compactTransitionDir >= 0 ? heroRect.Left + heroRect.Width * ease : heroRect.Right - heroRect.Width * ease;
+        Rect newRegion = host._compactTransitionDir >= 0
+            ? new Rect(heroRect.Left - 2, heroRect.Top - 2, Math.Max(0, (lineX - heroRect.Left) + 2), heroRect.Height + 4)
+            : new Rect(lineX, heroRect.Top - 2, Math.Max(0, (heroRect.Right - lineX) + 2), heroRect.Height + 4);
+        Rect oldRegion = host._compactTransitionDir >= 0
+            ? new Rect(lineX, heroRect.Top - 2, Math.Max(0, (heroRect.Right - lineX) + 2), heroRect.Height + 4)
+            : new Rect(heroRect.Left - 2, heroRect.Top - 2, Math.Max(0, (lineX - heroRect.Left) + 2), heroRect.Height + 4);
 
-        var (oldLeftCol, oldRightCol) = ComputeItemHeroColors(
-            _outgoingCompactItem.Color1Hex,
-            _outgoingCompactItem.Color2Hex,
-            _outgoingCompactItem.IsSingleSource);
+        dc.PushClip(cardGeo);
 
-        using GraphicsPath cardPath = Win11CardPanel.CreateRoundRectF(heroRect, radius);
-
-        float lineX = _compactTransitionDir >= 0
-            ? heroRect.Left + heroRect.Width * ease
-            : heroRect.Right - heroRect.Width * ease;
-
-        RectangleF newRegion = _compactTransitionDir >= 0
-            ? new RectangleF(heroRect.Left - 2f, heroRect.Top - 2f, (lineX - heroRect.Left) + 2f, heroRect.Height + 4f)
-            : new RectangleF(lineX, heroRect.Top - 2f, (heroRect.Right - lineX) + 2f, heroRect.Height + 4f);
-
-        RectangleF oldRegion = _compactTransitionDir >= 0
-            ? new RectangleF(lineX, heroRect.Top - 2f, (heroRect.Right - lineX) + 2f, heroRect.Height + 4f)
-            : new RectangleF(heroRect.Left - 2f, heroRect.Top - 2f, (lineX - heroRect.Left) + 2f, heroRect.Height + 4f);
-
-        if (oldRegion.Width > 1f)
+        if (oldRegion.Width > 1)
         {
-            GraphicsState stOld = g.Save();
-            g.SetClip(cardPath, CombineMode.Intersect);
-            g.SetClip(oldRegion, CombineMode.Intersect);
-            FillRoundedCardGradient(g, cardPath, heroRect, oldLeftCol, oldRightCol);
-            DrawActiveHUDContent(
-                g, heroRect,
-                _outgoingCompactItem.Label1, _outgoingCompactItem.Label2,
-                _outgoingCompactItem.RawSource1, _outgoingCompactItem.RawSource2,
-                _app1Vol, _app2Vol, scale, 1.0f);
-            g.Restore(stOld);
+            dc.PushClip(new RectangleGeometry(oldRegion));
+            host.FillRoundedCardGradient(dc, cardGeo, heroRect, oldLeft, oldRight);
+            host.DrawActiveHUDContent(dc, heroRect, host._outgoingCompactItem.Label1, host._outgoingCompactItem.Label2, host._outgoingCompactItem.RawSource1, host._outgoingCompactItem.RawSource2, host._app1Vol, host._app2Vol, scale, 1.0);
+            dc.Pop();
         }
 
-        if (newRegion.Width > 1f)
+        if (newRegion.Width > 1)
         {
-            GraphicsState stNew = g.Save();
-            g.SetClip(cardPath, CombineMode.Intersect);
-            g.SetClip(newRegion, CombineMode.Intersect);
-            FillRoundedCardGradient(g, cardPath, heroRect, _renderedBgLeft, _renderedBgRight);
-            DrawActiveHUDContent(g, heroRect, _app1Label, _app2Label, _rawSource1, _rawSource2, _app1Vol, _app2Vol, scale, 1.0f);
-            g.Restore(stNew);
+            dc.PushClip(new RectangleGeometry(newRegion));
+            host.FillRoundedCardGradient(dc, cardGeo, heroRect, host._renderedBgLeft, host._renderedBgRight);
+            host.DrawActiveHUDContent(dc, heroRect, host._app1Label, host._app2Label, host._rawSource1, host._rawSource2, host._app1Vol, host._app2Vol, scale, 1.0);
+            dc.Pop();
         }
 
-        GraphicsState stLaser = g.Save();
-        g.SetClip(cardPath, CombineMode.Intersect);
-        Color accentGlow = ParseOverlayColor(_settings.UnmutedColor, Color.FromArgb(0, 195, 255));
+        WpfColor accentGlow = CrossfadeOverlayWindow.ParseOverlayColor(host._settings.UnmutedColor, WpfColor.FromRgb(0, 195, 255));
         for (int w = 3; w >= 1; w--)
         {
-            using Pen glowPen = new Pen(Color.FromArgb(75 / w, accentGlow), w * 3.2f * scale);
-            g.DrawLine(glowPen, lineX, heroRect.Top, lineX, heroRect.Bottom);
+            dc.DrawLine(new WpfPen(new SolidColorBrush(CrossfadeOverlayWindow.WithAlpha(accentGlow, (byte)(75 / w))), w * 3.2 * scale),
+                new WpfPoint(lineX, heroRect.Top), new WpfPoint(lineX, heroRect.Bottom));
         }
-        using (Pen corePen = new Pen(Color.FromArgb(245, 255, 255, 255), 2.0f * scale))
-        {
-            g.DrawLine(corePen, lineX, heroRect.Top, lineX, heroRect.Bottom);
-        }
-        g.Restore(stLaser);
+        dc.DrawLine(new WpfPen(new SolidColorBrush(WpfColor.FromArgb(245, 255, 255, 255)), 2.0 * scale),
+            new WpfPoint(lineX, heroRect.Top), new WpfPoint(lineX, heroRect.Bottom));
 
-        using Pen borderPen = new Pen(Color.FromArgb(220, 255, 255, 255), 1.5f);
-        g.DrawPath(borderPen, cardPath);
+        dc.Pop();
+        dc.DrawGeometry(null, new WpfPen(new SolidColorBrush(WpfColor.FromArgb(220, 255, 255, 255)), 1.5), cardGeo);
     }
 }

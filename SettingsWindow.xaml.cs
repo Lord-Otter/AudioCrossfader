@@ -110,6 +110,10 @@ public partial class SettingsWindow : Window
         CmbIdentityMode.ItemsSource = new[] { "Both", "Name", "Icon" };
         CmbLevelMode.ItemsSource = new[] { "Both", "Bar", "Percentage" };
         CmbPosition.ItemsSource = ScreenPositions;
+        CmbIdentityMode.ItemsSource = new[] { "Both", "Name", "Icon" };
+        CmbLevelMode.ItemsSource = new[] { "Both", "Bar", "Percentage" };
+        CmbPosition.ItemsSource = ScreenPositions;
+        CmbMaxFps.ItemsSource = new[] { "Unlimited (Native)", "30 FPS", "60 FPS", "120 FPS", "144 FPS" };
 
         AttachEditableSliderTextBox(SldOverlayOpacity, TxtOpacityVal, "%");
         AttachEditableSliderTextBox(SldStepSize, TxtStepSizeVal, "%");
@@ -361,6 +365,7 @@ public partial class SettingsWindow : Window
         _isInitializing = true;
         _detectedAudio = AudioProcessDetector.Scan();
         settings.EnsureCollectionsInitialized();
+        ChkRememberVolume.IsChecked = settings.RememberVolumeOnStartup;
 
         RebuildCollectionsUI();
         RebuildGroupsUI();
@@ -383,6 +388,17 @@ public partial class SettingsWindow : Window
         TxtWidth.Text = settings.OverlayWidth.ToString();
         TxtHeight.Text = settings.OverlayHeight.ToString();
         TxtPopupDuration.Text = settings.PopupDurationMs.ToString();
+        TxtWidth.Text = settings.OverlayWidth.ToString();
+        TxtHeight.Text = settings.OverlayHeight.ToString();
+        TxtPopupDuration.Text = settings.PopupDurationMs.ToString();
+        CmbMaxFps.SelectedItem = settings.OverlayMaxFps switch
+        {
+            30 => "30 FPS",
+            60 => "60 FPS",
+            120 => "120 FPS",
+            144 => "144 FPS",
+            _ => "Unlimited (Native)"
+        };
 
         SldStepSize.Value = Math.Clamp(settings.StepSize, 1, 50);
         TxtStepSizeVal.Text = $"{(int)SldStepSize.Value}%";
@@ -1638,12 +1654,12 @@ public partial class SettingsWindow : Window
             isFirst = false;
         }
 
-        using var dlg = new ModernColorPickerDialog(original, _draftSettings, c => Push(c, true));
-        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+        var dlg = new ColorPickerWindow(original, _draftSettings, c => Push(c, true)) { Owner = this };
+        if (dlg.ShowDialog() == true)
         {
             onColorChanged(dlg.SelectedHex);
             MarkDirty();
-            Push(dlg.SelectedColor, false);
+            Push(dlg.SelectedDrawingColor, false);
         }
         else
         {
@@ -1679,6 +1695,16 @@ public partial class SettingsWindow : Window
 
         _draftSettings.OverlayPosition = CmbPosition.SelectedItem?.ToString() ?? _draftSettings.OverlayPosition;
         _draftSettings.PopupDurationMs = Math.Clamp(ParseInt(TxtPopupDuration.Text, 2500), 500, 10000);
+        _draftSettings.OverlayPosition = CmbPosition.SelectedItem?.ToString() ?? _draftSettings.OverlayPosition;
+        _draftSettings.PopupDurationMs = Math.Clamp(ParseInt(TxtPopupDuration.Text, 2500), 500, 10000);
+        _draftSettings.OverlayMaxFps = (CmbMaxFps.SelectedItem?.ToString()) switch
+        {
+            "30 FPS" => 30,
+            "60 FPS" => 60,
+            "120 FPS" => 120,
+            "144 FPS" => 144,
+            _ => 0
+        };
         _draftSettings.OverlayOpacity = (int)SldOverlayOpacity.Value;
         _draftSettings.OverlayWidth = Math.Clamp(ParseInt(TxtWidth.Text, 360), 120, 2000);
         _draftSettings.OverlayHeight = Math.Clamp(ParseInt(TxtHeight.Text, 80), 50, 1000);
@@ -1687,6 +1713,7 @@ public partial class SettingsWindow : Window
         _draftSettings.StepSize = (int)SldStepSize.Value;
         _draftSettings.EnableEqualizationBuffer = ChkBuffer.IsChecked == true;
         _draftSettings.RunOnStartup = ChkStartup.IsChecked == true;
+        _draftSettings.RememberVolumeOnStartup = ChkRememberVolume.IsChecked == true;
 
         var firstCol = _draftSettings.Collections.FirstOrDefault();
         if (firstCol != null) _draftSettings.ApplyCollectionToActiveOverlayFields(firstCol);

@@ -1,125 +1,120 @@
-using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
 
-public partial class CrossfadeOverlayForm
+using WpfColor = System.Windows.Media.Color;
+using WpfPen = System.Windows.Media.Pen;
+using WpfPoint = System.Windows.Point;
+
+namespace AudioCrossfader.Wpf;
+
+public sealed class FloatingPillsStyle : ICarouselStyle
 {
-    public sealed class FloatingPillsStyle : ICarouselStyle
-    {
-        public string DisplayName => "3D Floating Pills";
-        public CarouselCategory Category => CarouselCategory.Full;
-        public int SortOrder => 10;
+    public string DisplayName => "3D Floating Pills";
+    public CarouselCategory Category => CarouselCategory.Full;
+    public int SortOrder => 10;
 
-        public void Render(CrossfadeOverlayForm host, Graphics g, RectangleF heroRect, int baseH, float scale) =>
-            host.RenderFloatingPillsStyle(g, heroRect, baseH, scale);
-    }
-
-    private void RenderFloatingPillsStyle(Graphics g, RectangleF heroRect, int baseH, float scale)
+    public void Render(CrossfadeOverlayWindow host, DrawingContext dc, Rect heroRect, double baseH, double scale)
     {
-        int[] drawOrder = new[] { -2, 2, -1, 1 };
+        int[] drawOrder = { -2, 2, -1, 1 };
         foreach (int offset in drawOrder)
         {
-            int itemIdx = GetCarouselItemIndexForSlot(offset);
-            float visualOffset = offset - _wheelScrollOffset;
-            DrawFloatingCarouselPill(g, _cycleItems[itemIdx], visualOffset, heroRect, baseH, scale);
+            int itemIdx = host.GetCarouselItemIndexForSlot(offset);
+            float visualOffset = offset - host._wheelScrollOffset;
+            DrawFloatingCarouselPill(host, dc, host._cycleItems[itemIdx], visualOffset, heroRect, baseH, scale);
         }
 
-        if (_wheelExpansion > 0.02f)
+        if (host._wheelExpansion > 0.02f)
         {
-            int shadowAlpha = (int)Math.Clamp(115 * _wheelExpansion, 0, 125);
+            byte shadowAlpha = (byte)Math.Clamp(115 * host._wheelExpansion, 0, 125);
             for (int s = 3; s >= 1; s--)
             {
-                RectangleF shadowRect = RectangleF.Inflate(heroRect, s * 1.5f, s * 2.2f);
-                using GraphicsPath shadowPath = Win11CardPanel.CreateRoundRectF(shadowRect, 11f * scale);
-                using SolidBrush shadowBrush = new SolidBrush(Color.FromArgb(shadowAlpha / s, 0, 0, 0));
-                g.FillPath(shadowBrush, shadowPath);
+                Rect shadowRect = heroRect;
+                shadowRect.Inflate(s * 1.5, s * 2.2);
+                dc.DrawRoundedRectangle(
+                    new SolidColorBrush(WpfColor.FromArgb((byte)(shadowAlpha / s), 0, 0, 0)),
+                    null, shadowRect, 11 * scale, 11 * scale);
             }
         }
 
-        float heroCornerRadius = GetWin11CornerRadius(scale);
-        using (GraphicsPath heroPath = Win11CardPanel.CreateRoundRectF(heroRect, heroCornerRadius))
-        {
-            FillRoundedCardGradient(g, heroPath, heroRect, _renderedBgLeft, _renderedBgRight);
-            DrawActiveHUDContent(g, heroRect, _app1Label, _app2Label, _rawSource1, _rawSource2, _app1Vol, _app2Vol, scale, 1.0f);
-            int rimAlpha = 105 + (int)Math.Round(90 * _wheelExpansion);
-            using Pen heroBorderPen = new Pen(Color.FromArgb(Math.Clamp(rimAlpha, 0, 220), 255, 255, 255), 1.3f);
-            g.DrawPath(heroBorderPen, heroPath);
-        }
+        double heroCornerRadius = CrossfadeOverlayWindow.GetWin11CornerRadius(scale);
+        var heroGeo = new RectangleGeometry(heroRect, heroCornerRadius, heroCornerRadius);
+        host.FillRoundedCardGradient(dc, heroGeo, heroRect, host._renderedBgLeft, host._renderedBgRight);
+        host.DrawActiveHUDContent(dc, heroRect, host._app1Label, host._app2Label, host._rawSource1, host._rawSource2, host._app1Vol, host._app2Vol, scale, 1.0);
+
+        byte rimAlpha = (byte)Math.Clamp(105 + Math.Round(90 * host._wheelExpansion), 0, 220);
+        dc.DrawGeometry(null, new WpfPen(new SolidColorBrush(WpfColor.FromArgb(rimAlpha, 255, 255, 255)), 1.3), heroGeo);
     }
 
-    private void DrawFloatingCarouselPill(
-        Graphics g,
-        CycleDisplayItem item,
-        float signedVisualOffset,
-        RectangleF heroCardRect,
-        int baseH,
-        float scale)
+    private static void DrawFloatingCarouselPill(
+        CrossfadeOverlayWindow host, DrawingContext dc, CycleDisplayItem item,
+        float signedVisualOffset, Rect heroCardRect, double baseH, double scale)
     {
         float dist = Math.Abs(signedVisualOffset);
         if (dist < 0.15f || dist > 2.35f) return;
 
-        float pillWidthRatio = Math.Clamp(0.89f - (dist - 1.0f) * 0.10f, 0.74f, 0.92f);
-        float pillW = heroCardRect.Width * pillWidthRatio;
-        float pillH = Math.Clamp(baseH * 0.50f, 28f, 64f);
-        float pillX = heroCardRect.X + (heroCardRect.Width - pillW) / 2f;
+        double pillWidthRatio = Math.Clamp(0.89 - (dist - 1.0) * 0.10, 0.74, 0.92);
+        double pillW = heroCardRect.Width * pillWidthRatio;
+        double pillH = Math.Clamp(baseH * 0.50, 28, 64);
+        double pillX = heroCardRect.X + (heroCardRect.Width - pillW) / 2.0;
 
-        float heroCenterY = heroCardRect.Y + heroCardRect.Height / 2f;
-        float minOrbitDist = (heroCardRect.Height / 2f) + (pillH / 2f) + (6f * scale);
-        float orbitSpacing = minOrbitDist + (dist - 1.0f) * (pillH + 5f * scale);
+        double heroCenterY = heroCardRect.Y + heroCardRect.Height / 2.0;
+        double minOrbitDist = (heroCardRect.Height / 2.0) + (pillH / 2.0) + (6.0 * scale);
+        double orbitSpacing = minOrbitDist + (dist - 1.0) * (pillH + 5.0 * scale);
 
-        bool alwaysPreviews = string.Equals(_settings.NeighborPreviewVisibility, "Always", StringComparison.OrdinalIgnoreCase);
-        float pillCenterY = heroCenterY + Math.Sign(signedVisualOffset) * (orbitSpacing * _wheelExpansion);
-        RectangleF fullPillRect = new RectangleF(pillX, pillCenterY - pillH / 2f, pillW, pillH);
-        RectangleF pillRect = ApplyAlwaysPreviewBlendIfActive(fullPillRect, signedVisualOffset, heroCardRect, scale);
+        bool alwaysPreviews = string.Equals(host._settings.NeighborPreviewVisibility, "Always", StringComparison.OrdinalIgnoreCase);
+        double pillCenterY = heroCenterY + Math.Sign(signedVisualOffset) * (orbitSpacing * host._wheelExpansion);
+        Rect fullPillRect = new Rect(pillX, pillCenterY - pillH / 2.0, pillW, pillH);
+        Rect pillRect = host.ApplyAlwaysPreviewBlendIfActive(fullPillRect, signedVisualOffset, heroCardRect, scale);
 
-        if (pillRect.Bottom < 0 || pillRect.Top > this.Height) return;
+        if (pillRect.Bottom < 0 || pillRect.Top > host.ActualHeight) return;
 
-        float baseVis = (alwaysPreviews && dist <= 1.25f) ? Math.Max(_wheelExpansion, 0.92f) : _wheelExpansion;
-        float visibility = Math.Clamp((1.0f - Math.Max(0f, dist - 1.0f) * 0.55f) * baseVis, 0f, 1f);
-        int cardAlpha = (int)Math.Clamp(visibility * 235f, 0f, 235f);
+        double baseVis = (alwaysPreviews && dist <= 1.25f) ? Math.Max(host._wheelExpansion, 0.92) : host._wheelExpansion;
+        double visibility = Math.Clamp((1.0 - Math.Max(0.0, dist - 1.0) * 0.55) * baseVis, 0.0, 1.0);
+        byte cardAlpha = (byte)Math.Clamp(visibility * 235.0, 0, 235);
         if (cardAlpha < 12) return;
 
-        Color rawC1 = ParseOverlayColor(item.Color1Hex, Color.FromArgb(40, 80, 120));
-        Color rawC2 = ParseOverlayColor(item.Color2Hex, Color.FromArgb(95, 45, 85));
+        WpfColor rawC1 = CrossfadeOverlayWindow.ParseOverlayColor(item.Color1Hex, WpfColor.FromRgb(40, 80, 120));
+        WpfColor rawC2 = CrossfadeOverlayWindow.ParseOverlayColor(item.Color2Hex, WpfColor.FromRgb(95, 45, 85));
+        WpfColor surfaceBase = WpfColor.FromRgb(30, 31, 36);
 
-        Color surfaceBase = Color.FromArgb(30, 31, 36);
-        Color tintLeft = _settings.UseSourceBackgroundColors ? ColorLerp(surfaceBase, rawC1, 0.48f) : surfaceBase;
-        Color tintRight = _settings.UseSourceBackgroundColors ? ColorLerp(surfaceBase, rawC2, 0.48f) : surfaceBase;
+        WpfColor tintLeft = host._settings.UseSourceBackgroundColors ? CrossfadeOverlayWindow.ColorLerp(surfaceBase, rawC1, 0.48) : surfaceBase;
+        WpfColor tintRight = host._settings.UseSourceBackgroundColors ? CrossfadeOverlayWindow.ColorLerp(surfaceBase, rawC2, 0.48) : surfaceBase;
 
-        Color finalLeft = Color.FromArgb(cardAlpha, tintLeft);
-        Color finalRight = item.IsSingleSource ? finalLeft : Color.FromArgb(cardAlpha, tintRight);
+        WpfColor finalLeft = CrossfadeOverlayWindow.WithAlpha(tintLeft, cardAlpha);
+        WpfColor finalRight = item.IsSingleSource ? finalLeft : CrossfadeOverlayWindow.WithAlpha(tintRight, cardAlpha);
 
-        float radius = Math.Min(pillRect.Height / 2f, 12f * scale);
-        using GraphicsPath pillPath = Win11CardPanel.CreateRoundRectF(pillRect, radius);
-        FillRoundedCardGradient(g, pillPath, pillRect, finalLeft, finalRight);
+        double radius = Math.Min(pillRect.Height / 2.0, 12.0 * scale);
+        var pillGeo = new RectangleGeometry(pillRect, radius, radius);
+        host.FillRoundedCardGradient(dc, pillGeo, pillRect, finalLeft, finalRight);
+        dc.DrawGeometry(null, new WpfPen(new SolidColorBrush(WpfColor.FromArgb((byte)(cardAlpha * 0.45), 255, 255, 255)), 1.0), pillGeo);
 
-        using (Pen rimPen = new Pen(Color.FromArgb((int)(cardAlpha * 0.45f), 255, 255, 255), 1f))
-        {
-            g.DrawPath(rimPen, pillPath);
-        }
-
-        int textAlpha = (int)Math.Clamp(visibility * 240f, 0f, 240f);
-        bool showName = _settings.OverlayIdentityMode == "Name" || _settings.OverlayIdentityMode == "Both";
-        bool showIcon = _settings.OverlayIdentityMode == "Icon" || _settings.OverlayIdentityMode == "Both";
+        byte textAlpha = (byte)Math.Clamp(visibility * 240.0, 0, 240);
+        bool showName = host._settings.OverlayIdentityMode is "Name" or "Both";
+        bool showIcon = host._settings.OverlayIdentityMode is "Icon" or "Both";
 
         if (item.IsSingleSource)
         {
-            RectangleF centerZone = new RectangleF(pillRect.X + 14f * scale, pillRect.Y + 2f, pillRect.Width - 28f * scale, pillRect.Height - 4f);
-            DrawCenteredPillIdentity(g, centerZone, item.Label1, item.RawSource1, textAlpha, scale * 0.85f, showName, showIcon);
+            Rect centerZone = new Rect(pillRect.X + 14 * scale, pillRect.Y + 2, Math.Max(4, pillRect.Width - 28 * scale), Math.Max(4, pillRect.Height - 4));
+            host.DrawCenteredPillIdentity(dc, centerZone, item.Label1, item.RawSource1, textAlpha, scale * 0.85, showName, showIcon);
             return;
         }
 
-        float centerX = pillRect.X + pillRect.Width / 2f;
-        float centerY = pillRect.Y + pillRect.Height / 2f;
+        double centerX = pillRect.X + pillRect.Width / 2.0;
+        double centerY = pillRect.Y + pillRect.Height / 2.0;
 
-        using Font arrowFont = new Font("Segoe UI Symbol", Math.Clamp(9.0f * scale, 7f, 16f), FontStyle.Bold);
-        using SolidBrush arrowBrush = new SolidBrush(Color.FromArgb((int)(textAlpha * 0.65f), 200, 210, 225));
-        using StringFormat centerSf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString("⇄", arrowFont, arrowBrush, new PointF(centerX, centerY), centerSf);
+        var arrowFt = new FormattedText(
+            "⇄", CultureInfo.CurrentUICulture, System.Windows.FlowDirection.LeftToRight,
+            new Typeface(new System.Windows.Media.FontFamily("Segoe UI Symbol"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+            Math.Clamp(11.5 * scale, 8, 20),
+            new SolidColorBrush(WpfColor.FromArgb((byte)(textAlpha * 0.65), 200, 210, 225)),
+            VisualTreeHelper.GetDpi(host).PixelsPerDip);
+        dc.DrawText(arrowFt, new WpfPoint(centerX - arrowFt.Width / 2.0, centerY - arrowFt.Height / 2.0));
 
-        RectangleF leftZone = new RectangleF(pillRect.X + 12f * scale, pillRect.Y + 2f, (pillRect.Width / 2f) - 24f * scale, pillRect.Height - 4f);
-        RectangleF rightZone = new RectangleF(centerX + 12f * scale, pillRect.Y + 2f, (pillRect.Width / 2f) - 24f * scale, pillRect.Height - 4f);
+        Rect leftZone = new Rect(pillRect.X + 12 * scale, pillRect.Y + 2, Math.Max(4, pillRect.Width / 2.0 - 24 * scale), Math.Max(4, pillRect.Height - 4));
+        Rect rightZone = new Rect(centerX + 12 * scale, pillRect.Y + 2, Math.Max(4, pillRect.Width / 2.0 - 24 * scale), Math.Max(4, pillRect.Height - 4));
 
-        DrawPillSideIdentity(g, leftZone, item.Label1, item.RawSource1, textAlpha, scale * 0.85f, showName, showIcon, isRightSide: false);
-        DrawPillSideIdentity(g, rightZone, item.Label2, item.RawSource2, textAlpha, scale * 0.85f, showName, showIcon, isRightSide: true);
+        host.DrawPillSideIdentity(dc, leftZone, item.Label1, item.RawSource1, textAlpha, scale * 0.85, showName, showIcon, isRightSide: false);
+        host.DrawPillSideIdentity(dc, rightZone, item.Label2, item.RawSource2, textAlpha, scale * 0.85, showName, showIcon, isRightSide: true);
     }
 }

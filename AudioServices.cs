@@ -14,6 +14,24 @@ public static class AppIconCache
     private static readonly ConcurrentDictionary<string, Bitmap> _presetGroupIcons = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, string> _knownExePaths = new(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly ConcurrentDictionary<string, System.Windows.Media.Imaging.BitmapSource?> _wpfIconCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public static System.Windows.Media.Imaging.BitmapSource? GetWpfIconForSource(string sourceIdentifier, AppSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(sourceIdentifier)) return null;
+        string cacheKey = sourceIdentifier.StartsWith("Group: ", StringComparison.OrdinalIgnoreCase)
+            ? $"WPF_GRP||{sourceIdentifier.Trim()}"
+            : $"WPF_EXE||{AppSettings.NormalizeExeName(sourceIdentifier)}";
+
+        return _wpfIconCache.GetOrAdd(cacheKey, _ =>
+        {
+            var bmp = GetIconForSource(sourceIdentifier, settings);
+            var src = ToWpfBitmapSource(bmp);
+            if (src != null && src.CanFreeze) src.Freeze();
+            return src;
+        });
+    }
+
     public static readonly (string Key, string DisplayName)[] DefaultGroupIconPresets = new[]
     {
         ("preset:cards",   "Stacked Cards (Default)"),
@@ -69,6 +87,8 @@ public static class AppIconCache
 
     public static void InvalidateCustomIcon(string? path)
     {
+        _wpfIconCache.Clear();
+        
         try
         {
             if (!string.IsNullOrWhiteSpace(path))

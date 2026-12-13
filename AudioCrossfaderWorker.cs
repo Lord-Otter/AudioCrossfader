@@ -78,7 +78,8 @@ public class AudioCrossfaderWorker
     private ControlModeState _hudModeState = ControlModeState.Volume;
     private bool _hudIsSingleSource => _hudModeState == ControlModeState.Volume;
 
-    private readonly List<CrossfadeOverlayForm> _overlays = new();
+    private readonly List<AudioCrossfader.Wpf.CrossfadeOverlayWindow> _overlays = new();
+    private System.Windows.Threading.Dispatcher? _overlayDispatcher;
     private Thread? _workerThread;
     private CancellationTokenSource? _cts;
     private readonly object _stateLock = new();
@@ -121,10 +122,22 @@ public class AudioCrossfaderWorker
         string key = GetPairKey(s1, s2, isSingle);
         if (!_pairStates.TryGetValue(key, out var state))
         {
+            float initialPos;
+            if (_settings.RememberVolumeOnStartup)
+            {
+                initialPos = _settings.SavedPairPositions.TryGetValue(key, out float saved)
+                    ? Math.Clamp(saved, 0.0f, 1.0f)
+                    : (isSingle ? 0.0f : 0.5f);
+            }
+            else
+            {
+                initialPos = isSingle ? 1.0f : 0.5f;
+            }
+
             state = new PairRuntimeState
             {
-                TargetPosition = isSingle ? 1.0f : 0.5f,
-                VisualPosition = isSingle ? 1.0f : 0.5f
+                TargetPosition = initialPos,
+                VisualPosition = initialPos
             };
             _pairStates[key] = state;
         }
@@ -267,16 +280,16 @@ public class AudioCrossfaderWorker
     {
         foreach (var old in _overlays.ToList())
         {
-            try { old.Close(); old.Dispose(); } catch { }
+            try { old.Close(); } catch { }
         }
         _overlays.Clear();
 
         Screen[] screens = Screen.AllScreens;
         if (cfg.FollowActiveMonitor || screens.Length == 0)
         {
-            var form = new CrossfadeOverlayForm(label1, label2, cfg, null, cfg.OverlayPosition, openCarouselOnInit);
-            form.Show();
-            _overlays.Add(form);
+            var win = new AudioCrossfader.Wpf.CrossfadeOverlayWindow(label1, label2, cfg, null, cfg.OverlayPosition, openCarouselOnInit);
+            win.Show();
+            _overlays.Add(win);
             return;
         }
 
@@ -288,18 +301,18 @@ public class AudioCrossfaderWorker
 
             if (enabled)
             {
-                var form = new CrossfadeOverlayForm(label1, label2, cfg, scr.DeviceName, pos, openCarouselOnInit);
-                form.Show();
-                _overlays.Add(form);
+                var win = new AudioCrossfader.Wpf.CrossfadeOverlayWindow(label1, label2, cfg, scr.DeviceName, pos, openCarouselOnInit);
+                win.Show();
+                _overlays.Add(win);
             }
         }
 
         if (_overlays.Count == 0)
         {
             var primary = Screen.PrimaryScreen ?? screens[0];
-            var form = new CrossfadeOverlayForm(label1, label2, cfg, primary.DeviceName, cfg.OverlayPosition, openCarouselOnInit);
-            form.Show();
-            _overlays.Add(form);
+            var win = new AudioCrossfader.Wpf.CrossfadeOverlayWindow(label1, label2, cfg, primary.DeviceName, cfg.OverlayPosition, openCarouselOnInit);
+            win.Show();
+            _overlays.Add(win);
         }
     }
 
@@ -318,6 +331,18 @@ public class AudioCrossfaderWorker
 
     public void Stop()
     {
+        lock (_stateLock)
+        {
+            if (_settings.RememberVolumeOnStartup && _pairStates.Count > 0)
+            {
+                foreach (var kvp in _pairStates)
+                {
+                    _settings.SavedPairPositions[kvp.Key] = kvp.Value.TargetPosition;
+                }
+                _onRuntimeSettingsMutated?.Invoke(_settings.Clone());
+            }
+        }
+
         if (_cts != null)
         {
             try { _cts.Cancel(); } catch { }
@@ -331,13 +356,16 @@ public class AudioCrossfaderWorker
 
         try
         {
-            foreach (var ov in _overlays.ToList())
+            _overlayDispatcher?.Invoke(() =>
             {
-                if (!ov.IsDisposed && ov.IsHandleCreated)
+                foreach (var ov in _overlays.ToList())
                 {
-                    ov.Invoke(new Action(() => ov.Close()));
+                    try { ov.Close(); } catch { }
                 }
-            }
+                _overlays.Clear();
+            });
+            _overlayDispatcher?.InvokeShutdown();
+            _overlayDispatcher = null;
         }
         catch { }
         _overlays.Clear();
@@ -347,6 +375,27 @@ public class AudioCrossfaderWorker
             try { _cts.Dispose(); } catch { }
             _cts = null;
         }
+    }
+
+    public void SelectCollectionChannel(int colIndex, int channelIndex)
+    {
+        lock (_stateLock)
+        {
+            _settings.EnsureCollectionsInitialized();
+            if (_settings.Collections.Count == 0) return;
+
+            colIndex = Math.Clamp(colIndex, 0, _settings.Collections.Count - 1);
+            while (_collectionPairIndices.Count <= colIndex)
+                _collectionPairIndices.Add(0);
+
+            ActivateCollectionOnHud(colIndex, channelIndex, pushStyleToOverlays: true);
+            _onRuntimeSettingsMutated?.Invoke(_settings.Clone());
+        }
+
+        _pendingPreviewSettings = _settings.Clone();
+        _previewVisualOnly = false;
+        _previewAnimateTransition = false;
+        _previewRequestedFlag = true;
     }
 
     public void UpdateSettings(AppSettings newSettings, bool resetVolumes)
@@ -471,16 +520,19 @@ public class AudioCrossfaderWorker
         string initLabel2 = _hudIsSingleSource ? "" : GetResolvedLabel(initialOverlaySettings.Source2);
         _lastAppliedOverlayMonitorSettings = initialOverlaySettings.Clone();
 
+        using var uiReady = new ManualResetEventSlim(false);
         Thread uiThread = new Thread(() =>
         {
+            _overlayDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
             RebuildOverlayForms(initLabel1, initLabel2, initialOverlaySettings, openCarouselOnInit: true);
-            Application.Run();
+            uiReady.Set();
+            System.Windows.Threading.Dispatcher.Run();
         });
         uiThread.SetApartmentState(ApartmentState.STA);
         uiThread.IsBackground = true;
         uiThread.Start();
 
-        Thread.Sleep(150);
+        uiReady.Wait(3000);
         ApplyVolumesForPair(sessionCache, _hudSource1, _hudSource2, _hudSource1Color, _hudSource2Color, true, true);
 
         DateTime lastAudioApplyTime = DateTime.MinValue;
@@ -532,14 +584,7 @@ public class AudioCrossfaderWorker
                     _lastAppliedOverlayMonitorSettings = cfgToShow.Clone();
                     string l1 = GetResolvedLabel(cfgToShow.Source1);
                     string l2 = GetResolvedLabel(cfgToShow.Source2);
-                    foreach (var ov in _overlays.ToList())
-                    {
-                        if (!ov.IsDisposed && ov.IsHandleCreated)
-                        {
-                            ov.Invoke(new Action(() => RebuildOverlayForms(l1, l2, cfgToShow, openCarouselOnInit: false)));
-                            break;
-                        }
-                    }
+                    _overlayDispatcher?.Invoke(() => RebuildOverlayForms(l1, l2, cfgToShow, openCarouselOnInit: false));
                 }
 
                 bool pinned = (_settingsWindowOpen && cfgToShow.KeepOverlayOnWhileSettingsOpen) || _colorPickerOpen;

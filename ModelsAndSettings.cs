@@ -360,6 +360,9 @@ public class AppSettings
 {
     public const int MaxHistoryCount = 10;
 
+    public bool RememberVolumeOnStartup { get; set; } = true;
+    public Dictionary<string, float> SavedPairPositions { get; set; } = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+
     public string Source1 { get; set; } = "chrome.exe";
     public string Source1Color { get; set; } = "#1B3B5A";
     public string Source2 { get; set; } = "firefox.exe";
@@ -504,6 +507,7 @@ public class AppSettings
 
     public int GetEffectiveCycleNextKey() => CycleNextKey != 0 ? CycleNextKey : QuickSwapKey;
     public string ActiveControlMode { get; set; } = "Volume";
+    public int OverlayMaxFps { get; set; } = 0;
 
     public IEnumerable<AudioChannel> GetAllConfiguredPairs() =>
         (Collections != null && Collections.Count > 0)
@@ -570,7 +574,10 @@ public class AppSettings
             ActiveControlMode = this.ActiveControlMode,
             Collections = this.Collections.Select(c => c.Clone()).ToList(),
             ActiveCollectionIndex = this.ActiveCollectionIndex,
-            CarouselBackdropColor = this.CarouselBackdropColor
+            CarouselBackdropColor = this.CarouselBackdropColor,
+            OverlayMaxFps = this.OverlayMaxFps,
+            RememberVolumeOnStartup = this.RememberVolumeOnStartup,
+            SavedPairPositions = new Dictionary<string, float>(this.SavedPairPositions, StringComparer.OrdinalIgnoreCase),
         };
     }
 

@@ -1,5 +1,6 @@
-using System.Drawing;
 using System.Reflection;
+using System.Windows;
+using System.Windows.Media;
 
 public enum CarouselCategory
 {
@@ -15,7 +16,7 @@ public interface ICarouselStyle
     int SortOrder => 100;
     bool IsInstantCut => false;
     bool DrawsOwnNeighborPreviews => false;
-    void Render(CrossfadeOverlayForm host, Graphics g, RectangleF heroRect, int baseH, float scale);
+    void Render(AudioCrossfader.Wpf.CrossfadeOverlayWindow host, DrawingContext dc, Rect heroRect, double baseH, double scale);
 }
 
 public static class CarouselStyleRegistry

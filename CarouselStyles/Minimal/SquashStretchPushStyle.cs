@@ -1,101 +1,77 @@
-using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.Windows;
+using System.Windows.Media;
 
-public partial class CrossfadeOverlayForm
+using WpfColor = System.Windows.Media.Color;
+using WpfPen = System.Windows.Media.Pen;
+using WpfPoint = System.Windows.Point;
+
+namespace AudioCrossfader.Wpf;
+
+public sealed class SquashStretchPushStyle : ICarouselStyle
 {
-    public sealed class SquashStretchPushStyle : ICarouselStyle
+    public string DisplayName => "Squash & Stretch Push";
+    public CarouselCategory Category => CarouselCategory.Minimal;
+    public int SortOrder => 50;
+
+    public void Render(CrossfadeOverlayWindow host, DrawingContext dc, Rect heroRect, double baseH, double scale)
     {
-        public string DisplayName => "Squash && Stretch Push";
-        public CarouselCategory Category => CarouselCategory.Minimal;
-        public int SortOrder => 50;
+        double t = 1.0 - Math.Clamp(host._compactTransitionProgress, 0f, 1f);
+        double ease = 0.5 - 0.5 * Math.Cos(t * Math.PI);
+        double radius = CrossfadeOverlayWindow.GetWin11CornerRadius(scale);
 
-        public void Render(CrossfadeOverlayForm host, Graphics g, RectangleF heroRect, int baseH, float scale) =>
-            host.DrawCompactSquashStretchHero(g, heroRect, baseH, scale);
-    }
+        var (oldLeft, oldRight) = host.ComputeItemHeroColors(host._outgoingCompactItem.Color1Hex, host._outgoingCompactItem.Color2Hex, host._outgoingCompactItem.IsSingleSource);
 
-    private void DrawCompactSquashStretchHero(Graphics g, RectangleF heroRect, int baseH, float scale)
-    {
-        float t = 1.0f - Math.Clamp(_compactTransitionProgress, 0f, 1f);
-        float ease = 0.5f - 0.5f * MathF.Cos(t * MathF.PI);
-        float radius = GetWin11CornerRadius(scale);
+        double inRatio = Math.Clamp(ease, 0.001, 1.0);
+        double outRatio = Math.Clamp(1.0 - inRatio, 0.001, 1.0);
+        double splitX = host._compactTransitionDir < 0 ? heroRect.Left + heroRect.Width * outRatio : heroRect.Left + heroRect.Width * inRatio;
 
-        var (oldLeftCol, oldRightCol) = ComputeItemHeroColors(
-            _outgoingCompactItem.Color1Hex,
-            _outgoingCompactItem.Color2Hex,
-            _outgoingCompactItem.IsSingleSource);
+        Rect leftSlice = new Rect(heroRect.Left, heroRect.Y, Math.Max(0, splitX - heroRect.Left), heroRect.Height);
+        Rect rightSlice = new Rect(splitX, heroRect.Y, Math.Max(0, heroRect.Right - splitX), heroRect.Height);
+        Rect inRect = host._compactTransitionDir < 0 ? rightSlice : leftSlice;
+        Rect outRect = host._compactTransitionDir < 0 ? leftSlice : rightSlice;
 
-        float totalW = heroRect.Width;
-        float inRatio = Math.Clamp(ease, 0.001f, 1.0f);
-        float outRatio = Math.Clamp(1.0f - inRatio, 0.001f, 1.0f);
+        var outerGeo = new RectangleGeometry(heroRect, radius, radius);
+        dc.DrawGeometry(new SolidColorBrush(host.BackdropCharcoal), null, outerGeo);
+        dc.PushClip(outerGeo);
 
-        float splitX = _compactTransitionDir < 0
-            ? heroRect.Left + totalW * outRatio
-            : heroRect.Left + totalW * inRatio;
-
-        RectangleF leftSlice = new RectangleF(heroRect.Left, heroRect.Y, splitX - heroRect.Left, heroRect.Height);
-        RectangleF rightSlice = new RectangleF(splitX, heroRect.Y, heroRect.Right - splitX, heroRect.Height);
-
-        RectangleF inRect = _compactTransitionDir < 0 ? rightSlice : leftSlice;
-        RectangleF outRect = _compactTransitionDir < 0 ? leftSlice : rightSlice;
-
-        using GraphicsPath outerClipPath = Win11CardPanel.CreateRoundRectF(heroRect, radius);
-        using (SolidBrush backdropBrush = new SolidBrush(BackdropCharcoal))
+        void DrawSquashedCard(Rect targetBox, double scaleX, bool isIncoming, byte alpha)
         {
-            g.FillPath(backdropBrush, outerClipPath);
-        }
+            if (targetBox.Width < 0.5 || scaleX < 0.005 || alpha < 4) return;
+            dc.PushClip(new RectangleGeometry(targetBox));
 
-        GraphicsState outerClipState = g.Save();
-        g.SetClip(outerClipPath, CombineMode.Intersect);
-
-        void DrawSquashedCard(RectangleF targetBox, float scaleX, bool isIncoming, int alpha)
-        {
-            if (targetBox.Width < 0.5f || scaleX < 0.005f || alpha < 4) return;
-
-            GraphicsState st = g.Save();
-            g.SetClip(targetBox, CombineMode.Intersect);
-
-            float pivotX = targetBox.X;
-            float centerY = heroRect.Y + heroRect.Height / 2f;
-
-            g.TranslateTransform(pivotX, centerY);
-            g.ScaleTransform(scaleX, 1.0f);
-            g.TranslateTransform(-heroRect.X, -centerY);
+            var tg = new TransformGroup();
+            tg.Children.Add(new TranslateTransform(-heroRect.X, 0));
+            tg.Children.Add(new ScaleTransform(scaleX, 1.0));
+            tg.Children.Add(new TranslateTransform(targetBox.X, 0));
+            dc.PushTransform(tg);
 
             if (isIncoming)
             {
-                FillRoundedCardGradient(g, outerClipPath, heroRect, Color.FromArgb(alpha, _renderedBgLeft), Color.FromArgb(alpha, _renderedBgRight));
-                DrawActiveHUDContent(g, heroRect, _app1Label, _app2Label, _rawSource1, _rawSource2, _app1Vol, _app2Vol, scale, 1.0f, alpha);
+                host.FillRoundedCardGradient(dc, outerGeo, heroRect, CrossfadeOverlayWindow.WithAlpha(host._renderedBgLeft, alpha), CrossfadeOverlayWindow.WithAlpha(host._renderedBgRight, alpha));
+                host.DrawActiveHUDContent(dc, heroRect, host._app1Label, host._app2Label, host._rawSource1, host._rawSource2, host._app1Vol, host._app2Vol, scale, 1.0, alpha);
             }
             else
             {
-                FillRoundedCardGradient(g, outerClipPath, heroRect, Color.FromArgb(alpha, oldLeftCol), Color.FromArgb(alpha, oldRightCol));
-                DrawActiveHUDContent(
-                    g, heroRect,
-                    _outgoingCompactItem.Label1, _outgoingCompactItem.Label2,
-                    _outgoingCompactItem.RawSource1, _outgoingCompactItem.RawSource2,
-                    _app1Vol, _app2Vol, scale, 1.0f, alpha);
+                host.FillRoundedCardGradient(dc, outerGeo, heroRect, CrossfadeOverlayWindow.WithAlpha(oldLeft, alpha), CrossfadeOverlayWindow.WithAlpha(oldRight, alpha));
+                host.DrawActiveHUDContent(dc, heroRect, host._outgoingCompactItem.Label1, host._outgoingCompactItem.Label2, host._outgoingCompactItem.RawSource1, host._outgoingCompactItem.RawSource2, host._app1Vol, host._app2Vol, scale, 1.0, alpha);
             }
 
-            g.Restore(st);
+            dc.Pop();
+            dc.Pop();
         }
 
-        int outAlpha = (int)Math.Clamp((1.0f - ease * 0.65f) * 255f, 0f, 255f);
-        if (outRatio > 0.005f)
+        byte outAlpha = (byte)Math.Clamp((1.0 - ease * 0.65) * 255.0, 0, 255);
+        if (outRatio > 0.005) DrawSquashedCard(outRect, outRatio, false, outAlpha);
+        DrawSquashedCard(inRect, inRatio, true, 255);
+
+        if (ease > 0.02 && ease < 0.98)
         {
-            DrawSquashedCard(outRect, outRatio, isIncoming: false, outAlpha);
-        }
-        DrawSquashedCard(inRect, inRatio, isIncoming: true, 255);
-
-        if (ease > 0.02f && ease < 0.98f)
-        {
-            int seamAlpha = (int)(MathF.Sin(ease * MathF.PI) * 210f);
-            using Pen seamPen = new Pen(Color.FromArgb(seamAlpha, 255, 255, 255), 1.6f * scale);
-            g.DrawLine(seamPen, splitX, heroRect.Top + 1f, splitX, heroRect.Bottom - 1f);
+            byte seamAlpha = (byte)(Math.Sin(ease * Math.PI) * 210.0);
+            dc.DrawLine(new WpfPen(new SolidColorBrush(WpfColor.FromArgb(seamAlpha, 255, 255, 255)), 1.6 * scale),
+                new WpfPoint(splitX, heroRect.Top + 1), new WpfPoint(splitX, heroRect.Bottom - 1));
         }
 
-        g.Restore(outerClipState);
-
-        using Pen borderPen = new Pen(Color.FromArgb(220, 255, 255, 255), 1.5f);
-        g.DrawPath(borderPen, outerClipPath);
+        dc.Pop();
+        dc.DrawGeometry(null, new WpfPen(new SolidColorBrush(WpfColor.FromArgb(220, 255, 255, 255)), 1.5), outerGeo);
     }
 }

@@ -1,76 +1,65 @@
-using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.Windows;
+using System.Windows.Media;
 
-public partial class CrossfadeOverlayForm
+using WpfColor = System.Windows.Media.Color;
+using WpfPen = System.Windows.Media.Pen;
+
+namespace AudioCrossfader.Wpf;
+
+public sealed class CompactCardFlipStyle : ICarouselStyle
 {
-    public sealed class CompactCardFlipStyle : ICarouselStyle
+    public string DisplayName => "Card Flip";
+    public CarouselCategory Category => CarouselCategory.Compact;
+    public int SortOrder => 20;
+
+    public void Render(CrossfadeOverlayWindow host, DrawingContext dc, Rect heroRect, double baseH, double scale) =>
+        RenderCardFlip(host, dc, heroRect, scale);
+
+    internal static void RenderCardFlip(CrossfadeOverlayWindow host, DrawingContext dc, Rect heroRect, double scale)
     {
-        public string DisplayName => "Card Flip";
-        public CarouselCategory Category => CarouselCategory.Compact;
-        public int SortOrder => 20;
+        double t = 1.0 - Math.Clamp(host._compactTransitionProgress, 0f, 1f);
+        double ease = 0.5 - 0.5 * Math.Cos(t * Math.PI);
+        bool showNewHalf = ease >= 0.5;
+        double flipScaleY = Math.Max(0.04, Math.Abs(Math.Cos(ease * Math.PI)));
 
-        public void Render(CrossfadeOverlayForm host, Graphics g, RectangleF heroRect, int baseH, float scale) =>
-            host.DrawCompactCardFlipHero(g, heroRect, baseH, scale);
-    }
+        int shadeDelta = (int)((1.0 - flipScaleY) * 145.0) * (host._compactTransitionDir >= 0 ? (showNewHalf ? 1 : -1) : (showNewHalf ? -1 : 1));
+        double radius = CrossfadeOverlayWindow.GetWin11CornerRadius(scale);
 
-    internal void DrawCompactCardFlipHero(Graphics g, RectangleF heroRect, int baseH, float scale)
-    {
-        float t = 1.0f - Math.Clamp(_compactTransitionProgress, 0f, 1f);
-        float ease = 0.5f - 0.5f * MathF.Cos(t * MathF.PI);
-        bool showNewHalf = (ease >= 0.5f);
-        float flipScaleY = Math.Max(0.04f, Math.Abs(MathF.Cos(ease * MathF.PI)));
-
-        int shadeDelta = (int)((1.0f - flipScaleY) * 145f) * (_compactTransitionDir >= 0 ? (showNewHalf ? 1 : -1) : (showNewHalf ? -1 : 1));
-        float radius = GetWin11CornerRadius(scale);
-
-        if (!_suppressCarousel && _neighborPreviewVisibility > 0.01f && _cycleItems.Count > 1)
+        if (!host._suppressCarousel && host._neighborPreviewVisibility > 0.01f && host._cycleItems.Count > 1)
         {
             for (int s = 2; s >= 1; s--)
             {
-                RectangleF shadowRect = RectangleF.Inflate(heroRect, s * 1.8f, s * 1.8f * flipScaleY);
-                using GraphicsPath shadowPath = Win11CardPanel.CreateRoundRectF(shadowRect, radius + s);
-                using SolidBrush shadowBrush = new SolidBrush(Color.FromArgb((int)(75 * _neighborPreviewVisibility) / s, 0, 0, 0));
-                g.FillPath(shadowBrush, shadowPath);
+                Rect shadowRect = heroRect;
+                shadowRect.Inflate(s * 1.8, s * 1.8 * flipScaleY);
+                dc.DrawRoundedRectangle(new SolidColorBrush(WpfColor.FromArgb((byte)((75 * host._neighborPreviewVisibility) / s), 0, 0, 0)), null, shadowRect, radius + s, radius + s);
             }
         }
 
-        GraphicsState stHero = g.Save();
-        float heroCy = heroRect.Y + heroRect.Height / 2f;
-        g.TranslateTransform(0f, heroCy);
-        g.ScaleTransform(1f, flipScaleY);
-        g.TranslateTransform(0f, -heroCy);
+        double heroCy = heroRect.Y + heroRect.Height / 2.0;
+        dc.PushTransform(new ScaleTransform(1.0, flipScaleY, heroRect.X + heroRect.Width / 2.0, heroCy));
 
-        using GraphicsPath heroPath = Win11CardPanel.CreateRoundRectF(heroRect, radius);
+        var heroGeo = new RectangleGeometry(heroRect, radius, radius);
         if (showNewHalf)
         {
-            FillRoundedCardGradient(g, heroPath, heroRect, _renderedBgLeft, _renderedBgRight);
-            DrawActiveHUDContent(g, heroRect, _app1Label, _app2Label, _rawSource1, _rawSource2, _app1Vol, _app2Vol, scale, 1.0f);
+            host.FillRoundedCardGradient(dc, heroGeo, heroRect, host._renderedBgLeft, host._renderedBgRight);
+            host.DrawActiveHUDContent(dc, heroRect, host._app1Label, host._app2Label, host._rawSource1, host._rawSource2, host._app1Vol, host._app2Vol, scale, 1.0);
         }
         else
         {
-            var (oldLeftCol, oldRightCol) = ComputeItemHeroColors(
-                _outgoingCompactItem.Color1Hex,
-                _outgoingCompactItem.Color2Hex,
-                _outgoingCompactItem.IsSingleSource);
-            FillRoundedCardGradient(g, heroPath, heroRect, oldLeftCol, oldRightCol);
-            DrawActiveHUDContent(
-                g, heroRect,
-                _outgoingCompactItem.Label1, _outgoingCompactItem.Label2,
-                _outgoingCompactItem.RawSource1, _outgoingCompactItem.RawSource2,
-                _app1Vol, _app2Vol, scale, 1.0f);
+            var (oldLeft, oldRight) = host.ComputeItemHeroColors(host._outgoingCompactItem.Color1Hex, host._outgoingCompactItem.Color2Hex, host._outgoingCompactItem.IsSingleSource);
+            host.FillRoundedCardGradient(dc, heroGeo, heroRect, oldLeft, oldRight);
+            host.DrawActiveHUDContent(dc, heroRect, host._outgoingCompactItem.Label1, host._outgoingCompactItem.Label2, host._outgoingCompactItem.RawSource1, host._outgoingCompactItem.RawSource2, host._app1Vol, host._app2Vol, scale, 1.0);
         }
 
         if (Math.Abs(shadeDelta) > 4)
         {
-            Color shadeCol = shadeDelta > 0
-                ? Color.FromArgb(Math.Clamp(shadeDelta, 0, 110), 255, 255, 255)
-                : Color.FromArgb(Math.Clamp(-shadeDelta, 0, 165), 0, 0, 0);
-            using SolidBrush shadeBrush = new SolidBrush(shadeCol);
-            g.FillPath(shadeBrush, heroPath);
+            WpfColor shadeCol = shadeDelta > 0
+                ? WpfColor.FromArgb((byte)Math.Clamp(shadeDelta, 0, 110), 255, 255, 255)
+                : WpfColor.FromArgb((byte)Math.Clamp(-shadeDelta, 0, 165), 0, 0, 0);
+            dc.DrawGeometry(new SolidColorBrush(shadeCol), null, heroGeo);
         }
 
-        using Pen borderPen = new Pen(Color.FromArgb(220, 255, 255, 255), 1.5f);
-        g.DrawPath(borderPen, heroPath);
-        g.Restore(stHero);
+        dc.DrawGeometry(null, new WpfPen(new SolidColorBrush(WpfColor.FromArgb(220, 255, 255, 255)), 1.5), heroGeo);
+        dc.Pop();
     }
 }

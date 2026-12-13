@@ -1,128 +1,102 @@
-using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.Windows;
+using System.Windows.Media;
 
-public partial class CrossfadeOverlayForm
+using WpfColor = System.Windows.Media.Color;
+using WpfPen = System.Windows.Media.Pen;
+
+namespace AudioCrossfader.Wpf;
+
+public sealed class StackedRolodexStyle : ICarouselStyle
 {
-    public sealed class StackedRolodexStyle : ICarouselStyle
-    {
-        public string DisplayName => "Stacked Rolodex";
-        public CarouselCategory Category => CarouselCategory.Full;
-        public int SortOrder => 40;
+    public string DisplayName => "Stacked Rolodex";
+    public CarouselCategory Category => CarouselCategory.Full;
+    public int SortOrder => 40;
 
-        public void Render(CrossfadeOverlayForm host, Graphics g, RectangleF heroRect, int baseH, float scale) =>
-            host.RenderWideDeckOrder(g, heroRect, baseH, scale, host.DrawStackedRolodexCard);
-    }
+    public void Render(CrossfadeOverlayWindow host, DrawingContext dc, Rect heroRect, double baseH, double scale) =>
+        host.RenderWideDeckOrder(dc, heroRect, baseH, scale,
+            (d, item, isActive, off, hr, bh, sc) => DrawStackedRolodexCard(host, d, item, isActive, off, hr, bh, sc));
 
-    private void DrawStackedRolodexCard(
-        Graphics g,
-        CycleDisplayItem item,
-        bool isActiveSlot,
-        float signedVisualOffset,
-        RectangleF heroCardRect,
-        int baseH,
-        float scale)
+    private static void DrawStackedRolodexCard(
+        CrossfadeOverlayWindow host, DrawingContext dc, CycleDisplayItem item,
+        bool isActiveSlot, float signedVisualOffset, Rect heroCardRect, double baseH, double scale)
     {
         float dist = Math.Abs(signedVisualOffset);
         if (dist > 2.35f) return;
 
-        float activeBlend = Math.Clamp(1.0f - dist, 0f, 1f);
+        double activeBlend = Math.Clamp(1.0 - dist, 0.0, 1.0);
+        double cardH = heroCardRect.Height * (0.72 + 0.28 * activeBlend);
+        double widthRatio = Math.Clamp(1.0 - dist * 0.09, 0.76, 1.0);
+        double cardW = heroCardRect.Width * widthRatio;
+        double cardX = heroCardRect.X + (heroCardRect.Width - cardW) / 2.0;
 
-        float cardH = heroCardRect.Height * (0.72f + 0.28f * activeBlend);
-        float widthRatio = Math.Clamp(1.0f - dist * 0.09f, 0.76f, 1.0f);
-        float cardW = heroCardRect.Width * widthRatio;
-        float cardX = heroCardRect.X + (heroCardRect.Width - cardW) / 2f;
+        double heroCenterY = heroCardRect.Y + heroCardRect.Height / 2.0;
+        double peekStep = Math.Clamp(baseH * 0.42, 22, 52);
+        double cardCenterY = heroCenterY + signedVisualOffset * peekStep * host._wheelExpansion;
 
-        float heroCenterY = heroCardRect.Y + heroCardRect.Height / 2f;
-        float peekStep = Math.Clamp(baseH * 0.42f, 22f, 52f);
-        float stackedOffset = signedVisualOffset * peekStep * _wheelExpansion;
+        Rect fullCardRect = new Rect(cardX, cardCenterY - cardH / 2.0, cardW, cardH);
+        Rect cardRect = isActiveSlot ? fullCardRect : host.ApplyAlwaysPreviewBlendIfActive(fullCardRect, signedVisualOffset, heroCardRect, scale);
+        if (cardRect.Bottom < 0 || cardRect.Top > host.ActualHeight) return;
 
-        float cardCenterY = heroCenterY + stackedOffset;
-        RectangleF fullCardRect = new RectangleF(cardX, cardCenterY - cardH / 2f, cardW, cardH);
-        RectangleF cardRect = isActiveSlot
-            ? fullCardRect
-            : ApplyAlwaysPreviewBlendIfActive(fullCardRect, signedVisualOffset, heroCardRect, scale);
-
-        if (cardRect.Bottom < 0 || cardRect.Top > this.Height) return;
-
-        bool alwaysPreviews = string.Equals(_settings.NeighborPreviewVisibility, "Always", StringComparison.OrdinalIgnoreCase);
-        float baseVis = (alwaysPreviews && dist <= 1.25f) ? Math.Max(_wheelExpansion, 0.92f) : _wheelExpansion;
-        float visibility = isActiveSlot
-            ? 1.0f
-            : Math.Clamp((1.0f - Math.Max(0f, dist - 1.0f) * 0.50f) * baseVis, 0f, 1f);
-        int cardAlpha = (int)Math.Clamp(visibility * (230f + 25f * activeBlend), 0f, 255f);
+        bool alwaysPreviews = string.Equals(host._settings.NeighborPreviewVisibility, "Always", StringComparison.OrdinalIgnoreCase);
+        double baseVis = (alwaysPreviews && dist <= 1.25f) ? Math.Max(host._wheelExpansion, 0.92) : host._wheelExpansion;
+        double visibility = isActiveSlot ? 1.0 : Math.Clamp((1.0 - Math.Max(0.0, dist - 1.0) * 0.50) * baseVis, 0.0, 1.0);
+        byte cardAlpha = (byte)Math.Clamp(visibility * (230.0 + 25.0 * activeBlend), 0, 255);
         if (cardAlpha < 10) return;
 
-        Color itemRawC1 = ParseOverlayColor(item.Color1Hex, Color.FromArgb(40, 80, 120));
-        Color itemRawC2 = ParseOverlayColor(item.Color2Hex, Color.FromArgb(95, 45, 85));
-        Color darkDeckBase = Color.FromArgb(20, 21, 25);
-
-        float deckStrength = Math.Clamp(0.38f - (dist * 0.08f), 0.18f, 0.45f);
-        Color deckLeft = _settings.UseSourceBackgroundColors
-            ? EnsureReadableBackdrop(ColorLerp(darkDeckBase, itemRawC1, deckStrength))
+        WpfColor darkDeckBase = WpfColor.FromRgb(20, 21, 25);
+        double deckStrength = Math.Clamp(0.38 - dist * 0.08, 0.18, 0.45);
+        WpfColor deckLeft = host._settings.UseSourceBackgroundColors
+            ? CrossfadeOverlayWindow.ColorLerp(darkDeckBase, CrossfadeOverlayWindow.ParseOverlayColor(item.Color1Hex, WpfColor.FromRgb(40, 80, 120)), deckStrength)
             : darkDeckBase;
-        Color deckRight = _settings.UseSourceBackgroundColors
-            ? EnsureReadableBackdrop(ColorLerp(darkDeckBase, itemRawC2, deckStrength))
+        WpfColor deckRight = host._settings.UseSourceBackgroundColors
+            ? CrossfadeOverlayWindow.ColorLerp(darkDeckBase, CrossfadeOverlayWindow.ParseOverlayColor(item.Color2Hex, WpfColor.FromRgb(95, 45, 85)), deckStrength)
             : darkDeckBase;
 
-        var (activeHeroLeft, activeHeroRight) = ComputeItemHeroColors(item.Color1Hex, item.Color2Hex, item.IsSingleSource);
-        Color bgLeft = ColorLerp(deckLeft, activeHeroLeft, activeBlend);
-        Color bgRight = ColorLerp(deckRight, activeHeroRight, activeBlend);
+        var (activeHeroLeft, activeHeroRight) = host.ComputeItemHeroColors(item.Color1Hex, item.Color2Hex, item.IsSingleSource);
+        WpfColor bgLeft = CrossfadeOverlayWindow.ColorLerp(deckLeft, activeHeroLeft, activeBlend);
+        WpfColor bgRight = item.IsSingleSource ? bgLeft : CrossfadeOverlayWindow.ColorLerp(deckRight, activeHeroRight, activeBlend);
 
-        if (item.IsSingleSource) bgRight = bgLeft;
+        double radius = CrossfadeOverlayWindow.GetWin11CornerRadius(scale);
 
-        float radius = GetWin11CornerRadius(scale);
-        using GraphicsPath cardPath = Win11CardPanel.CreateRoundRectF(cardRect, radius);
-
-        if (activeBlend > 0.1f && _wheelExpansion > 0.05f)
+        if (activeBlend > 0.1 && host._wheelExpansion > 0.05f)
         {
-            int shadowAlpha = (int)Math.Clamp(110 * activeBlend * _wheelExpansion, 0, 120);
+            byte shadowAlpha = (byte)Math.Clamp(110 * activeBlend * host._wheelExpansion, 0, 120);
             for (int s = 2; s >= 1; s--)
             {
-                RectangleF shadowRect = RectangleF.Inflate(cardRect, s * 1.5f, s * 2.5f);
-                using GraphicsPath shadowPath = Win11CardPanel.CreateRoundRectF(shadowRect, radius + s);
-                using SolidBrush shadowBrush = new SolidBrush(Color.FromArgb(shadowAlpha / s, 0, 0, 0));
-                g.FillPath(shadowBrush, shadowPath);
+                Rect shadowRect = cardRect;
+                shadowRect.Inflate(s * 1.5, s * 2.5);
+                dc.DrawRoundedRectangle(new SolidColorBrush(WpfColor.FromArgb((byte)(shadowAlpha / s), 0, 0, 0)), null, shadowRect, radius + s, radius + s);
             }
         }
 
-        FillRoundedCardGradient(g, cardPath, cardRect, Color.FromArgb(cardAlpha, bgLeft), Color.FromArgb(cardAlpha, bgRight));
+        var cardGeo = new RectangleGeometry(cardRect, radius, radius);
+        host.FillRoundedCardGradient(dc, cardGeo, cardRect, CrossfadeOverlayWindow.WithAlpha(bgLeft, cardAlpha), CrossfadeOverlayWindow.WithAlpha(bgRight, cardAlpha));
 
         if (dist > 0.35f)
         {
-            float lipH = Math.Min(cardRect.Height * 0.45f, peekStep * 0.92f);
-            float lipY = signedVisualOffset < 0 ? cardRect.Top + 2f : cardRect.Bottom - lipH - 2f;
-            RectangleF lipRect = new RectangleF(cardRect.X, lipY, cardRect.Width, lipH);
+            double lipH = Math.Min(cardRect.Height * 0.45, peekStep * 0.92);
+            double lipY = signedVisualOffset < 0 ? cardRect.Top + 2 : cardRect.Bottom - lipH - 2;
+            Rect lipRect = new Rect(cardRect.X, lipY, cardRect.Width, lipH);
 
-            int textAlpha = (int)Math.Clamp(visibility * 235f, 0f, 235f);
-            bool showName = _settings.OverlayIdentityMode == "Name" || _settings.OverlayIdentityMode == "Both";
-            bool showIcon = _settings.OverlayIdentityMode == "Icon" || _settings.OverlayIdentityMode == "Both";
+            byte textAlpha = (byte)Math.Clamp(visibility * 235.0, 0, 235);
+            bool showName = host._settings.OverlayIdentityMode is "Name" or "Both";
+            bool showIcon = host._settings.OverlayIdentityMode is "Icon" or "Both";
 
             if (item.IsSingleSource)
-            {
-                RectangleF singleZone = new RectangleF(lipRect.X + 14f * scale, lipRect.Y, lipRect.Width - 28f * scale, lipRect.Height);
-                DrawCenteredPillIdentity(g, singleZone, item.Label1, item.RawSource1, textAlpha, scale * 0.82f, showName, showIcon);
-            }
+                host.DrawCenteredPillIdentity(dc, new Rect(lipRect.X + 14 * scale, lipRect.Y, Math.Max(4, lipRect.Width - 28 * scale), lipRect.Height), item.Label1, item.RawSource1, textAlpha, scale * 0.82, showName, showIcon);
             else
             {
-                float cx = lipRect.X + lipRect.Width / 2f;
-                RectangleF leftZone = new RectangleF(lipRect.X + 12f * scale, lipRect.Y, (lipRect.Width / 2f) - 20f * scale, lipRect.Height);
-                RectangleF rightZone = new RectangleF(cx + 8f * scale, lipRect.Y, (lipRect.Width / 2f) - 20f * scale, lipRect.Height);
-                DrawPillSideIdentity(g, leftZone, item.Label1, item.RawSource1, textAlpha, scale * 0.82f, showName, showIcon, isRightSide: false);
-                DrawPillSideIdentity(g, rightZone, item.Label2, item.RawSource2, textAlpha, scale * 0.82f, showName, showIcon, isRightSide: true);
+                double cx = lipRect.X + lipRect.Width / 2.0;
+                host.DrawPillSideIdentity(dc, new Rect(lipRect.X + 12 * scale, lipRect.Y, Math.Max(4, lipRect.Width / 2.0 - 20 * scale), lipRect.Height), item.Label1, item.RawSource1, textAlpha, scale * 0.82, showName, showIcon, false);
+                host.DrawPillSideIdentity(dc, new Rect(cx + 8 * scale, lipRect.Y, Math.Max(4, lipRect.Width / 2.0 - 20 * scale), lipRect.Height), item.Label2, item.RawSource2, textAlpha, scale * 0.82, showName, showIcon, true);
             }
         }
         else
         {
-            DrawActiveHUDContent(
-                g, cardRect,
-                item.Label1, item.Label2,
-                item.RawSource1, item.RawSource2,
-                _app1Vol, _app2Vol,
-                scale, activeBlend, cardAlpha);
+            host.DrawActiveHUDContent(dc, cardRect, item.Label1, item.Label2, item.RawSource1, item.RawSource2, host._app1Vol, host._app2Vol, scale, activeBlend, cardAlpha);
         }
 
-        int rimAlpha = (int)Math.Clamp(cardAlpha * (0.38f + 0.50f * activeBlend), 0, 225);
-        using Pen rimPen = new Pen(Color.FromArgb(rimAlpha, 255, 255, 255), 1.0f + 0.4f * activeBlend);
-        g.DrawPath(rimPen, cardPath);
+        byte rimAlpha = (byte)Math.Clamp(cardAlpha * (0.38 + 0.50 * activeBlend), 0, 225);
+        dc.DrawGeometry(null, new WpfPen(new SolidColorBrush(WpfColor.FromArgb(rimAlpha, 255, 255, 255)), 1.0 + 0.4 * activeBlend), cardGeo);
     }
 }

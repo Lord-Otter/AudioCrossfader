@@ -609,6 +609,14 @@
                                 <TextBlock Text="Hide Delay (ms):" VerticalAlignment="Center" Foreground="#CDCDCD"/>
                                 <TextBox x:Name="TxtPopupDuration" Grid.Column="1" Height="26" TextChanged="BehaviorDirty_Changed"/>
                             </Grid>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="165"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Overlay Max FPS:" VerticalAlignment="Center" Foreground="#CDCDCD"/>
+                                <ComboBox x:Name="CmbMaxFps" Grid.Column="1" Height="26" SelectionChanged="BehaviorPreview_Changed"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -640,6 +648,7 @@
 
                             <CheckBox x:Name="ChkInterpolation" Content="Smooth volume interpolation" Margin="0,0,0,6" Checked="ChkInterpolation_Changed" Unchecked="ChkInterpolation_Changed"/>
                             <CheckBox x:Name="ChkBuffer" Content="Center detent (pause at 50/50)" Margin="0,0,0,6" Checked="BehaviorDirty_Changed" Unchecked="BehaviorDirty_Changed"/>
+                            <CheckBox x:Name="ChkRememberVolume" Content="Remember volume levels on startup (starts at 0% if unset)" Margin="0,0,0,6" Checked="BehaviorDirty_Changed" Unchecked="BehaviorDirty_Changed"/>
                             <CheckBox x:Name="ChkStartup" Content="Run at Windows startup" Checked="BehaviorDirty_Changed" Unchecked="BehaviorDirty_Changed"/>
                         </StackPanel>
                     </Border>

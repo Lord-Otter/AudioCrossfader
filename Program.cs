@@ -206,8 +206,9 @@ public class TrayApplicationContext : ApplicationContext
         bool hasAnyChannels = false;
         bool useSubmenus = _activeSettings.Collections.Count > 1;
 
-        foreach (var col in _activeSettings.Collections)
+        for (int cIdx = 0; cIdx < _activeSettings.Collections.Count; cIdx++)
         {
+            var col = _activeSettings.Collections[cIdx];
             var validChannels = col.Channels
                 .Where(ch => !string.IsNullOrWhiteSpace(ch.Source1) && (ch.IsSingleMode || !string.IsNullOrWhiteSpace(ch.Source2)))
                 .ToList();
@@ -215,23 +216,27 @@ public class TrayApplicationContext : ApplicationContext
             if (validChannels.Count == 0) continue;
             hasAnyChannels = true;
 
-            string colName = string.IsNullOrWhiteSpace(col.Name) ? "Collection" : col.Name;
+            string colName = string.IsNullOrWhiteSpace(col.Name) ? $"Collection {cIdx + 1}" : col.Name;
 
             if (useSubmenus)
             {
                 var colMenu = new ToolStripMenuItem(colName);
-                foreach (var ch in validChannels)
+                colMenu.DropDown.BackColor = Color.FromArgb(32, 32, 32);
+                colMenu.DropDown.ForeColor = Color.FromArgb(240, 240, 240);
+                colMenu.DropDown.Renderer = _contextMenu.Renderer;
+
+                for (int pIdx = 0; pIdx < validChannels.Count; pIdx++)
                 {
-                    colMenu.DropDownItems.Add(CreateChannelMenuItem(col, ch));
+                    colMenu.DropDownItems.Add(CreateChannelMenuItem(cIdx, pIdx, validChannels[pIdx]));
                 }
                 _contextMenu.Items.Add(colMenu);
             }
             else
             {
                 _contextMenu.Items.Add(new ToolStripMenuItem(colName) { Enabled = false });
-                foreach (var ch in validChannels)
+                for (int pIdx = 0; pIdx < validChannels.Count; pIdx++)
                 {
-                    _contextMenu.Items.Add(CreateChannelMenuItem(col, ch));
+                    _contextMenu.Items.Add(CreateChannelMenuItem(cIdx, pIdx, validChannels[pIdx]));
                 }
             }
         }
@@ -244,6 +249,21 @@ public class TrayApplicationContext : ApplicationContext
         _contextMenu.Items.Add(new ToolStripSeparator());
         _contextMenu.Items.Add("Settings...", null, (s, e) => ShowSettings());
         _contextMenu.Items.Add("Exit", null, (s, e) => ExitApp());
+    }
+
+    private ToolStripMenuItem CreateChannelMenuItem(int colIndex, int channelIndex, AudioChannel ch)
+    {
+        string label = ch.IsSingleMode
+            ? $"{AudioCrossfaderWorker.GetResolvedLabel(ch.Source1)} (Volume)"
+            : $"{AudioCrossfaderWorker.GetResolvedLabel(ch.Source1)}  ⇄  {AudioCrossfaderWorker.GetResolvedLabel(ch.Source2)}";
+
+        bool isActive = _activeSettings.ActiveCollectionIndex == colIndex &&
+                        _activeSettings.Source1.Equals(ch.Source1, StringComparison.OrdinalIgnoreCase) &&
+                        (ch.IsSingleMode || _activeSettings.Source2.Equals(ch.Source2, StringComparison.OrdinalIgnoreCase));
+
+        var item = new ToolStripMenuItem(label) { Checked = isActive };
+        item.Click += (s, e) => _crossfaderWorker?.SelectCollectionChannel(colIndex, channelIndex);
+        return item;
     }
 
     private ToolStripMenuItem CreateChannelMenuItem(ChannelCollection col, AudioChannel ch)

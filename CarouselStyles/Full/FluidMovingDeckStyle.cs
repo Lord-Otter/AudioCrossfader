@@ -1,112 +1,84 @@
-using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.Windows;
+using System.Windows.Media;
 
-public partial class CrossfadeOverlayForm
+using WpfColor = System.Windows.Media.Color;
+using WpfPen = System.Windows.Media.Pen;
+
+namespace AudioCrossfader.Wpf;
+
+public sealed class FluidMovingDeckStyle : ICarouselStyle
 {
-    public sealed class FluidMovingDeckStyle : ICarouselStyle
-    {
-        public string DisplayName => "Fluid Moving Deck";
-        public CarouselCategory Category => CarouselCategory.Full;
-        public int SortOrder => 20;
+    public string DisplayName => "Fluid Moving Deck";
+    public CarouselCategory Category => CarouselCategory.Full;
+    public int SortOrder => 20;
 
-        public void Render(CrossfadeOverlayForm host, Graphics g, RectangleF heroRect, int baseH, float scale) =>
-            host.RenderWideDeckOrder(g, heroRect, baseH, scale, host.DrawFluidDeckCard, drawHeroDropShadow: true);
-    }
+    public void Render(CrossfadeOverlayWindow host, DrawingContext dc, Rect heroRect, double baseH, double scale) =>
+        host.RenderWideDeckOrder(dc, heroRect, baseH, scale,
+            (d, item, isActive, off, hr, bh, sc) => DrawFluidDeckCard(host, d, item, isActive, off, hr, bh, sc),
+            drawHeroDropShadow: true);
 
-    private void DrawFluidDeckCard(
-        Graphics g,
-        CycleDisplayItem item,
-        bool isActiveSlot,
-        float signedVisualOffset,
-        RectangleF heroCardRect,
-        int baseH,
-        float scale)
+    private static void DrawFluidDeckCard(
+        CrossfadeOverlayWindow host, DrawingContext dc, CycleDisplayItem item,
+        bool isActiveSlot, float signedVisualOffset, Rect heroCardRect, double baseH, double scale)
     {
         float dist = Math.Abs(signedVisualOffset);
         if (dist > 2.35f) return;
 
-        float activeBlend = Math.Clamp(1.0f - dist, 0f, 1f);
+        double activeBlend = Math.Clamp(1.0 - dist, 0.0, 1.0);
+        double pillH = Math.Clamp(baseH * 0.50, 28, 64);
+        double cardH = pillH + (heroCardRect.Height - pillH) * activeBlend;
 
-        float pillH = Math.Clamp(baseH * 0.50f, 28f, 64f);
-        float cardH = pillH + (heroCardRect.Height - pillH) * activeBlend;
+        double pillWidthRatio = dist <= 1.0f
+            ? (1.0 - 0.11 * dist)
+            : Math.Clamp(0.89 - (dist - 1.0) * 0.10, 0.74, 0.92);
 
-        float pillWidthRatio = dist <= 1.0f
-            ? (1.0f - 0.11f * dist)
-            : Math.Clamp(0.89f - (dist - 1.0f) * 0.10f, 0.74f, 0.92f);
+        double cardW = heroCardRect.Width * pillWidthRatio;
+        double cardX = heroCardRect.X + (heroCardRect.Width - cardW) / 2.0;
 
-        float cardW = heroCardRect.Width * pillWidthRatio;
-        float cardX = heroCardRect.X + (heroCardRect.Width - cardW) / 2f;
-
-        float heroCenterY = heroCardRect.Y + heroCardRect.Height / 2f;
-        float minOrbitDist = (heroCardRect.Height / 2f) + (pillH / 2f) + (6f * scale);
-
-        float orbitSpacing = dist <= 1.0f
+        double heroCenterY = heroCardRect.Y + heroCardRect.Height / 2.0;
+        double minOrbitDist = (heroCardRect.Height / 2.0) + (pillH / 2.0) + (6.0 * scale);
+        double orbitSpacing = dist <= 1.0f
             ? dist * minOrbitDist
-            : minOrbitDist + (dist - 1.0f) * (pillH + 5f * scale);
+            : minOrbitDist + (dist - 1.0) * (pillH + 5.0 * scale);
 
-        bool alwaysPreviews = string.Equals(_settings.NeighborPreviewVisibility, "Always", StringComparison.OrdinalIgnoreCase);
-        float orbitExpansion = alwaysPreviews ? 1.0f : _wheelExpansion;
-        float cardCenterY = heroCenterY + Math.Sign(signedVisualOffset) * (orbitSpacing * orbitExpansion);
+        bool alwaysPreviews = string.Equals(host._settings.NeighborPreviewVisibility, "Always", StringComparison.OrdinalIgnoreCase);
+        double orbitExpansion = alwaysPreviews ? 1.0 : host._wheelExpansion;
+        double cardCenterY = heroCenterY + Math.Sign(signedVisualOffset) * (orbitSpacing * orbitExpansion);
 
-        RectangleF fullCardRect = new RectangleF(cardX, cardCenterY - cardH / 2f, cardW, cardH);
-        RectangleF cardRect = isActiveSlot
-            ? fullCardRect
-            : ApplyAlwaysPreviewBlendIfActive(fullCardRect, signedVisualOffset, heroCardRect, scale);
+        Rect fullCardRect = new Rect(cardX, cardCenterY - cardH / 2.0, cardW, cardH);
+        Rect cardRect = isActiveSlot ? fullCardRect : host.ApplyAlwaysPreviewBlendIfActive(fullCardRect, signedVisualOffset, heroCardRect, scale);
 
-        if (cardRect.Bottom < 0 || cardRect.Top > this.Height) return;
+        if (cardRect.Bottom < 0 || cardRect.Top > host.ActualHeight) return;
 
-        float baseVis = (alwaysPreviews && dist <= 1.25f) ? Math.Max(_wheelExpansion, 0.92f) : _wheelExpansion;
-        float visibility = isActiveSlot
-            ? 1.0f
-            : Math.Clamp((1.0f - Math.Max(0f, dist - 1.0f) * 0.55f) * baseVis, 0f, 1f);
-        int cardAlpha = (int)Math.Clamp(visibility * (235f + 20f * activeBlend), 0f, 255f);
+        double baseVis = (alwaysPreviews && dist <= 1.25f) ? Math.Max(host._wheelExpansion, 0.92) : host._wheelExpansion;
+        double visibility = isActiveSlot ? 1.0 : Math.Clamp((1.0 - Math.Max(0.0, dist - 1.0) * 0.55) * baseVis, 0.0, 1.0);
+        byte cardAlpha = (byte)Math.Clamp(visibility * (235.0 + 20.0 * activeBlend), 0, 255);
         if (cardAlpha < 10) return;
 
-        Color itemRawC1 = ParseOverlayColor(item.Color1Hex, Color.FromArgb(40, 80, 120));
-        Color itemRawC2 = ParseOverlayColor(item.Color2Hex, Color.FromArgb(95, 45, 85));
-
-        Color surfaceBase = Color.FromArgb(30, 31, 36);
-        Color pillLeft = _settings.UseSourceBackgroundColors
-            ? EnsureReadableBackdrop(ColorLerp(surfaceBase, itemRawC1, 0.48f))
+        WpfColor surfaceBase = WpfColor.FromRgb(30, 31, 36);
+        WpfColor pillLeft = host._settings.UseSourceBackgroundColors
+            ? CrossfadeOverlayWindow.ColorLerp(surfaceBase, CrossfadeOverlayWindow.ParseOverlayColor(item.Color1Hex, WpfColor.FromRgb(40, 80, 120)), 0.48)
             : surfaceBase;
-        Color pillRight = _settings.UseSourceBackgroundColors
-            ? EnsureReadableBackdrop(ColorLerp(surfaceBase, itemRawC2, 0.48f))
+        WpfColor pillRight = host._settings.UseSourceBackgroundColors
+            ? CrossfadeOverlayWindow.ColorLerp(surfaceBase, CrossfadeOverlayWindow.ParseOverlayColor(item.Color2Hex, WpfColor.FromRgb(95, 45, 85)), 0.48)
             : surfaceBase;
 
-        var (activeHeroLeft, activeHeroRight) = ComputeItemHeroColors(item.Color1Hex, item.Color2Hex, item.IsSingleSource);
-        Color bgLeft = ColorLerp(pillLeft, activeHeroLeft, activeBlend);
-        Color bgRight = ColorLerp(pillRight, activeHeroRight, activeBlend);
+        var (activeHeroLeft, activeHeroRight) = host.ComputeItemHeroColors(item.Color1Hex, item.Color2Hex, item.IsSingleSource);
+        WpfColor bgLeft = CrossfadeOverlayWindow.ColorLerp(pillLeft, activeHeroLeft, activeBlend);
+        WpfColor bgRight = item.IsSingleSource ? bgLeft : CrossfadeOverlayWindow.ColorLerp(pillRight, activeHeroRight, activeBlend);
 
-        if (item.IsSingleSource) { bgRight = bgLeft; }
+        double pillRadius = Math.Min(cardRect.Height / 2.0, 12.0 * scale);
+        double heroRadius = CrossfadeOverlayWindow.GetWin11CornerRadius(scale);
+        double radius = pillRadius + (heroRadius - pillRadius) * activeBlend;
 
-        Color finalLeft = Color.FromArgb(cardAlpha, bgLeft);
-        Color finalRight = Color.FromArgb(cardAlpha, bgRight);
+        var cardGeo = new RectangleGeometry(cardRect, radius, radius);
+        host.FillRoundedCardGradient(dc, cardGeo, cardRect, CrossfadeOverlayWindow.WithAlpha(bgLeft, cardAlpha), CrossfadeOverlayWindow.WithAlpha(bgRight, cardAlpha));
 
-        float pillRadius = Math.Min(cardRect.Height / 2f, 12f * scale);
-        float heroRadius = GetWin11CornerRadius(scale);
-        float radius = pillRadius + (heroRadius - pillRadius) * activeBlend;
+        host.DrawActiveHUDContent(dc, cardRect, item.Label1, item.Label2, item.RawSource1, item.RawSource2, host._app1Vol, host._app2Vol, scale, activeBlend, cardAlpha);
 
-        using GraphicsPath cardPath = Win11CardPanel.CreateRoundRectF(cardRect, radius);
-        FillRoundedCardGradient(g, cardPath, cardRect, finalLeft, finalRight);
-
-        DrawActiveHUDContent(
-            g,
-            cardRect,
-            item.Label1,
-            item.Label2,
-            item.RawSource1,
-            item.RawSource2,
-            _app1Vol,
-            _app2Vol,
-            scale,
-            activeBlend,
-            cardAlpha);
-
-        int pillRimAlpha = (int)(cardAlpha * 0.45f);
-        int heroRimAlpha = 105 + (int)Math.Round(90 * _wheelExpansion);
-        int rimAlpha = (int)Math.Clamp(pillRimAlpha + (heroRimAlpha - pillRimAlpha) * activeBlend, 0, 220);
-
-        using Pen rimPen = new Pen(Color.FromArgb(rimAlpha, 255, 255, 255), 1.0f + 0.3f * activeBlend);
-        g.DrawPath(rimPen, cardPath);
+        double pillRimAlpha = cardAlpha * 0.45;
+        double heroRimAlpha = 105 + Math.Round(90 * host._wheelExpansion);
+        byte rimAlpha = (byte)Math.Clamp(pillRimAlpha + (heroRimAlpha - pillRimAlpha) * activeBlend, 0, 220);
+        dc.DrawGeometry(null, new WpfPen(new SolidColorBrush(WpfColor.FromArgb(rimAlpha, 255, 255, 255)), 1.0 + 0.3 * activeBlend), cardGeo);
     }
 }
